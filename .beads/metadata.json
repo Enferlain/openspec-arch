@@ -1,0 +1,7 @@
+{
+  "database": "dolt",
+  "backend": "dolt",
+  "dolt_mode": "embedded",
+  "dolt_database": "openspec_arch",
+  "project_id": "b8111284-c5eb-4d6d-a486-41534d5f1e80"
+}
