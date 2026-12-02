@@ -106,7 +106,9 @@ export function buildReferenceIndex(inputs: ReferenceInputs): ReferenceIndex {
   // what it cites. Those relationships are resolved in each change's view
   // too, and what breaks only there is reported for that change.
   const perChange = new Map<string, ResolvedRelationship[]>();
-  for (const change of [...architecture.overlays.keys()].sort()) {
+  // Every active change: those with architecture overlays and those with only spec deltas.
+  const changes = [...new Set([...architecture.overlays.keys(), ...specs.deltas.keys()])].sort();
+  for (const change of changes) {
     const replaced = new Set([...views.get(change).replacements.values()].flatMap((rep) => (rep.accepted === undefined ? [] : [rep.accepted.path])));
     const inView: ResolvedRelationship[] = [];
     for (const r of all) {

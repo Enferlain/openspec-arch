@@ -151,3 +151,39 @@ describe("7. overlay base fingerprints include the document ID", () => {
     expect(documentFingerprint(a).value).not.toBe(documentFingerprint(b).value);
   });
 });
+
+describe("follow-up review of the fixes", () => {
+  it("gives a change with only spec deltas its own relationship view", async () => {
+    repo = createTestRepo({
+      "openspec/config.yaml": "schema: spec-driven\n",
+      "openspec/specs/export/spec.md": SPEC({ Keep: "The system SHALL keep." }),
+      "openspec/architecture/a.md": "---\nid: a\n---\n## What holds\n\n- Per §spec:export/keep.\n",
+      "openspec/changes/c/specs/export/spec.md": "## REMOVED Requirements\n### Requirement: Keep\n",
+    });
+    const project = await loadProject(repo.root, { beads: false });
+    const inC = project.references.relationshipsIn("c");
+    expect(inC.map((r) => [r.path, r.resolved])).toEqual([["openspec/architecture/a.md", undefined]]);
+    expect(project.diagnostics.find((d) => d.code === "spec-removed-by-change")?.message).toContain("in change 'c'");
+  });
+
+  it("resolves an old name from accepted architecture after an active rename is synchronized", () => {
+    const snapshot = readSpecs(
+      new MemorySource({
+        "openspec/specs/export/spec.md": SPEC({ B: "The system SHALL b." }),
+        "openspec/changes/c/specs/export/spec.md": "## RENAMED Requirements\n- FROM: `### Requirement: A`\n- TO: `### Requirement: B`\n",
+      }),
+    );
+    expect(snapshot.diagnostics).toEqual([]);
+    expect(resolveSpecRef(specView(snapshot), "export/a")).toMatchObject({ kind: "renamed", via: "change", requirement: { name: "B" } });
+  });
+
+  it("treats two changes adding the same capability with different requirements as ambiguous", () => {
+    const snapshot = readSpecs(
+      new MemorySource({
+        "openspec/changes/c1/specs/stream/spec.md": "## ADDED Requirements\n### Requirement: Fast\nThe system SHALL be fast.\n",
+        "openspec/changes/c2/specs/stream/spec.md": "## ADDED Requirements\n### Requirement: Slow\nThe system SHALL be slow.\n",
+      }),
+    );
+    expect(resolveSpecRef(specView(snapshot), "stream")).toEqual({ kind: "ambiguous", changes: ["c1", "c2"] });
+  });
+});

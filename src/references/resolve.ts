@@ -148,6 +148,21 @@ export function resolveSpecRef(view: SpecView, ref: string): SpecResolution {
     );
     const archived = archivedFinal === undefined ? undefined : cap.requirements.get(archivedFinal);
     if (archived !== undefined) return { kind: "renamed", requirement: archived, via: "archive", proposed: proposed(archived) };
+
+    if (view.change === undefined) {
+      // A rename an active change has already synchronized into the main
+      // specs is part of their history too, until the change is archived.
+      const archivedPairs = view.snapshot.archivedRenames.filter((r) => r.capability === cap.path);
+      const found = new Map<string, Requirement>();
+      for (const [, deltas] of [...view.snapshot.deltas].sort(([a], [b]) => (a < b ? -1 : 1))) {
+        const own = deltas.filter((d) => d.capability === cap.path).flatMap((d) => d.renamed);
+        if (own.length === 0) continue;
+        const final = finalName(slug, [...archivedPairs, ...own]);
+        const req = final === undefined ? undefined : cap.requirements.get(final);
+        if (req !== undefined) found.set(req.name, req);
+      }
+      if (found.size === 1) return { kind: "renamed", requirement: [...found.values()][0]!, via: "change", proposed: false };
+    }
   }
   if (view.change === undefined) {
     // Every active change that provides it. Changes are isolated, so
@@ -164,7 +179,13 @@ export function resolveSpecRef(view: SpecView, ref: string): SpecResolution {
       return p.requirement !== undefined ? { kind: "pending", change: p.change, requirement: p.requirement } : { kind: "pending", change: p.change, capability: p.capability! };
     }
     if (providers.length > 1) {
-      const blocks = new Set(providers.map((p) => p.requirement?.block.trim() ?? `capability:${p.capability?.path}`));
+      // Equal only if they provide the same content: one requirement's block,
+      // or for a capability its whole set of requirements.
+      const content = (p: (typeof providers)[number]): string =>
+        p.requirement !== undefined
+          ? `requirement:${p.requirement.block.trim()}`
+          : `capability:${JSON.stringify([...(p.capability?.requirements.values() ?? [])].map((r) => [r.name, r.block.trim()]).sort())}`;
+      const blocks = new Set(providers.map(content));
       if (blocks.size === 1) {
         const p = providers[0]!;
         return p.requirement !== undefined
