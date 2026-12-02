@@ -72,11 +72,15 @@ A section's parent SHALL be the document or ID-bearing section that contains it.
 - **THEN** its parent is `iro`, its citations still resolve, and validation warns that its prefix names `runstate`
 
 ### Requirement: Governing parts
-A `What holds` heading at any level SHALL mark governing content, extending from that heading to the next heading of the same or higher level. A document-level `What holds` governs the document; one inside an ID-bearing section governs that section. Text outside `What holds` SHALL be explanatory.
+A `What holds` heading at any level SHALL mark governing content, extending from that heading to the next heading of the same or higher level. A document-level `What holds` governs the document; one inside an ID-bearing section governs that section. Text outside `What holds` SHALL be explanatory. An ID-bearing section inside a `What holds` SHALL be a validation error, so governing slices never overlap.
 
 #### Scenario: Section governing slice
 - **WHEN** section `runstate.publication` contains `### What holds` followed by `### Design`
 - **THEN** its governing slice is the content under `### What holds` up to `### Design`
+
+#### Scenario: Identified section inside What holds
+- **WHEN** a `## What holds` contains a `### Nested` heading with an ID comment
+- **THEN** validation reports an error naming both IDs
 
 ### Requirement: Parent governing text and inheritance
 A section's context SHALL include its ancestors' governing text. Ancestor governing text SHALL become a tracked dependency of the section only when the section's own `What holds` cites it.
@@ -90,7 +94,7 @@ A section's context SHALL include its ancestors' governing text. Ancestor govern
 - **THEN** `runstate.restoration`'s dependency on `runstate.publication` is suspect
 
 ### Requirement: ID registry
-The tool SHALL read `openspec/architecture/ids.yaml` with optional maps `renamed` (old to new), `removed` (old to reason and optional replacement) and `legacy` (historical identifier to one or more IDs). Rename chains SHALL collapse to their final ID; cycles SHALL be validation errors.
+The tool SHALL read `openspec/architecture/ids.yaml` with optional maps `renamed` (old to new), `removed` (old to reason and optional replacement) and `legacy` (historical identifier to one or more IDs). Rename chains SHALL collapse to their final ID; cycles, and IDs that are declared while also listed as renamed or removed, SHALL be validation errors.
 
 #### Scenario: Rename chain
 - **WHEN** `renamed` maps `a` to `b` and `b` to `c`
@@ -99,6 +103,10 @@ The tool SHALL read `openspec/architecture/ids.yaml` with optional maps `renamed
 #### Scenario: Alias cycle
 - **WHEN** `renamed` maps `a` to `b` and `b` to `a`
 - **THEN** validation reports an alias-cycle error
+
+#### Scenario: Declared ID also renamed
+- **WHEN** a document declares `runstate.swap` and `renamed` maps `runstate.swap` to `runstate.publication`
+- **THEN** validation reports an error naming `runstate.swap`
 
 ### Requirement: Renaming an ID
 `openspec-arch mv <old> <new>` SHALL change the declaration, add a `renamed` entry, rewrite citations in Markdown, code and tests, and move the ID's review and acceptance records. It SHALL rewrite Beads descriptions only with `--beads`. It SHALL refuse if `<new>` is already declared.

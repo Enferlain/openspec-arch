@@ -66,10 +66,13 @@ describe("architecture location", () => {
         "openspec/changes/archive/2026-01-01-old/architecture/runstate.md": "x",
       }),
     );
-    expect(files).toEqual([
-      { path: "openspec/architecture/runstate.md", relPath: "runstate.md", location: { kind: "accepted" } },
-      { path: "openspec/changes/c1/architecture/runstate.md", relPath: "runstate.md", location: { kind: "overlay", change: "c1" } },
-    ]);
+    expect(files).toEqual({
+      files: [
+        { path: "openspec/architecture/runstate.md", relPath: "runstate.md", location: { kind: "accepted" } },
+        { path: "openspec/changes/c1/architecture/runstate.md", relPath: "runstate.md", location: { kind: "overlay", change: "c1" } },
+      ],
+      failures: [],
+    });
   });
 
   it("records an overlay as belonging to its change", () => {
@@ -229,6 +232,11 @@ describe("governing parts", () => {
   it("gives a What holds inside an unidentified section to the nearest identified unit", () => {
     const doc = parse("---\nid: a\n---\n## Background\n\n### What holds\n\n- rule\n");
     expect(doc.document!.governing).toHaveLength(1);
+  });
+
+  it("rejects an ID-bearing section inside a What holds", () => {
+    const doc = parse("---\nid: a\n---\n## What holds\n\n- rule\n\n### Nested\n<!-- id: a.nested -->\n\n- more\n");
+    expect(doc.diagnostics).toMatchObject([{ code: "id-section-in-governing", severity: "error", ids: ["a", "a.nested"] }]);
   });
 
   it("warns about empty or repeated What holds", () => {

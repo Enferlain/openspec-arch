@@ -41,6 +41,10 @@ With `--json`, each finding SHALL include a format version, a stable finding ide
 ### Requirement: Failure to check is distinct
 When a check cannot run (an unreadable file, a missing CLI, a stale provider index), validation SHALL report that coverage gap explicitly and SHALL NOT report the check as passed.
 
+#### Scenario: Unreadable architecture file
+- **WHEN** an architecture file exists but cannot be read
+- **THEN** validation reports it as unchecked and does not treat its IDs as absent or valid
+
 #### Scenario: OpenSpec CLI missing
 - **WHEN** `openspec` is not on the path and spec references exist
 - **THEN** validation reports that spec references could not be checked, rather than reporting them valid

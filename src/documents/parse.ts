@@ -205,7 +205,7 @@ export function parseDocument(path: string, relPath: string, location: DocumentL
       const nested = unitAt.get(i);
       if (nested !== undefined) {
         diagnostics.push(
-          diagnostic("id-section-in-governing", "warning", `section '${nested.id}' sits inside the 'What holds' of '${owner.id}'`, path, {
+          diagnostic("id-section-in-governing", "error", `section '${nested.id}' sits inside the 'What holds' of '${owner.id}'; governing slices must not overlap`, path, {
             line: nested.heading?.line,
             ids: [owner.id, nested.id],
           }),

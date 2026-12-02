@@ -1,49 +1,79 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 
+/** Outcome of reading one file. A missing file is not a failure; an unreadable one is. */
+export type ReadResult = { kind: "ok"; text: string } | { kind: "missing" } | { kind: "error"; message: string };
+
+/** A path that could not be read or listed, so whatever it holds was not checked. */
+export interface ReadFailure {
+  path: string;
+  message: string;
+}
+
+export interface ListResult {
+  /** Files found, repository-relative, sorted. */
+  files: string[];
+  /** Directories or entries that could not be inspected. A missing directory is not a failure. */
+  failures: ReadFailure[];
+}
+
 /**
  * Read access to one snapshot of the repository. Paths are repository-relative
  * and use `/`. Task 4.2 adds the Git index and revision sources; every reader
  * of architecture, specs and records goes through this interface so all of
  * them see the same snapshot (spec: architecture-validation, snapshot-consistent
  * resolution).
+ *
+ * Sources never hide failures: callers must be able to tell "absent" from
+ * "could not check" (spec: architecture-validation, failure to check is distinct).
  */
 export interface FileSource {
-  /** Every file under `dir` (recursively), sorted. Missing directories yield nothing. */
-  list(dir: string): string[];
-  /** File content, or `undefined` when the file does not exist in this snapshot. */
-  read(path: string): string | undefined;
+  /** Every file under `dir`, recursively. */
+  list(dir: string): ListResult;
+  read(path: string): ReadResult;
 }
+
+const errorMessage = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+const isMissing = (error: unknown): boolean =>
+  typeof error === "object" && error !== null && "code" in error && (error.code === "ENOENT" || error.code === "ENOTDIR");
 
 export class WorkingTreeSource implements FileSource {
   constructor(readonly root: string) {}
 
-  list(dir: string): string[] {
-    const start = join(this.root, dir);
-    let entries: string[];
-    try {
-      if (!statSync(start).isDirectory()) return [];
-      entries = readdirSync(start, { recursive: true, encoding: "utf8" });
-    } catch {
-      return [];
-    }
+  list(dir: string): ListResult {
     const files: string[] = [];
-    for (const entry of entries) {
-      const full = join(start, entry);
+    const failures: ReadFailure[] = [];
+    const toRel = (full: string): string => relative(this.root, full).split(sep).join("/");
+
+    const walk = (full: string): void => {
+      let names: string[];
       try {
-        if (statSync(full).isFile()) files.push(relative(this.root, full).split(sep).join("/"));
-      } catch {
-        // A file vanishing mid-listing is treated as absent.
+        names = readdirSync(full, { encoding: "utf8" });
+      } catch (error) {
+        if (!isMissing(error)) failures.push({ path: toRel(full), message: errorMessage(error) });
+        return;
       }
-    }
-    return files.sort();
+      for (const name of names) {
+        const child = join(full, name);
+        try {
+          const stat = statSync(child);
+          if (stat.isDirectory()) walk(child);
+          else if (stat.isFile()) files.push(toRel(child));
+        } catch (error) {
+          if (!isMissing(error)) failures.push({ path: toRel(child), message: errorMessage(error) });
+        }
+      }
+    };
+
+    walk(join(this.root, dir));
+    return { files: files.sort(), failures: failures.sort((a, b) => (a.path < b.path ? -1 : 1)) };
   }
 
-  read(path: string): string | undefined {
+  read(path: string): ReadResult {
     try {
-      return readFileSync(join(this.root, path), "utf8");
-    } catch {
-      return undefined;
+      return { kind: "ok", text: readFileSync(join(this.root, path), "utf8") };
+    } catch (error) {
+      return isMissing(error) ? { kind: "missing" } : { kind: "error", message: errorMessage(error) };
     }
   }
 }
@@ -51,17 +81,24 @@ export class WorkingTreeSource implements FileSource {
 /** An in-memory snapshot, for tests and for evaluating planned writes. */
 export class MemorySource implements FileSource {
   private readonly files: Map<string, string>;
+  private readonly unreadable: Map<string, string>;
 
-  constructor(files: Record<string, string> | Map<string, string>) {
+  /** `unreadable` maps paths to the error each read should report. */
+  constructor(files: Record<string, string> | Map<string, string>, unreadable: Record<string, string> = {}) {
     this.files = files instanceof Map ? new Map(files) : new Map(Object.entries(files));
+    this.unreadable = new Map(Object.entries(unreadable));
   }
 
-  list(dir: string): string[] {
+  list(dir: string): ListResult {
     const prefix = dir === "" || dir.endsWith("/") ? dir : `${dir}/`;
-    return [...this.files.keys()].filter((p) => p.startsWith(prefix)).sort();
+    const files = [...this.files.keys(), ...this.unreadable.keys()].filter((p) => p.startsWith(prefix)).sort();
+    return { files, failures: [] };
   }
 
-  read(path: string): string | undefined {
-    return this.files.get(path);
+  read(path: string): ReadResult {
+    const failure = this.unreadable.get(path);
+    if (failure !== undefined) return { kind: "error", message: failure };
+    const text = this.files.get(path);
+    return text === undefined ? { kind: "missing" } : { kind: "ok", text };
   }
 }

@@ -110,6 +110,7 @@ How the swap works.
 
 - A `What holds` belongs to the innermost ID-bearing section that contains it. If there is none, it belongs to the document. Above, the first one governs `runstate` and the second governs `runstate.publication`.
 - Everything outside `What holds` is explanatory. Changes to explanatory text never make the documents that depend on it suspect.
+- Governing slices never overlap. An ID-bearing section inside a `What holds` is an error: give it its own `What holds` instead.
 - A unit with more than one `What holds` gets a warning; the slices are read together. An empty `What holds` also gets a warning.
 - A section's context always includes its ancestors' governing text. That text becomes a tracked dependency only when the section's own `What holds` cites it.
 
@@ -129,6 +130,7 @@ legacy:             # historical identifiers, possibly many-to-many, never rewri
 
 - **`renamed`** maps an old ID to its new one. Chains like `a → b → c` resolve to the end. A cycle is an error.
 - **`removed`** records an ID that no longer exists, with a reason and optionally its replacement. An ID can't be both renamed and removed.
+- An ID that is still declared can't be listed as renamed or removed: citations of it would be ambiguous.
 - **`legacy`** maps historical identifiers, such as decision numbers, to the IDs that now hold their content. The tool proposes rewrites of legacy citations, but never applies them on its own.
 
 `openspec-arch mv <old> <new>` renames an ID and maintains this file.
