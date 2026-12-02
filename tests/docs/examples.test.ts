@@ -37,3 +37,36 @@ describe("docs/documents.md examples", () => {
     expect(parseRegistry("openspec/architecture/ids.yaml", yaml[0]).diagnostics).toEqual([]);
   });
 });
+
+describe("docs/references.md examples", () => {
+  const markdown = fencedBlocks("docs/references.md", "markdown");
+
+  it("cites what the text says it cites", async () => {
+    const { citationsInText, citationsInMarkdown, documentRelationships } = await import("../../src/references/index.js");
+    const { parseMarkdown } = await import("../../src/documents/parse.js");
+    expect(citationsInText(markdown[0]!).map((c) => c.raw)).toEqual(["§iro.owner-seam"]);
+    expect(citationsInMarkdown(parseMarkdown(markdown[1]!))[0]?.target).toEqual({ kind: "spec", ref: "run-state/restoration-keeps-identities" });
+    const doc = parseDocument("openspec/architecture/restoration.md", "restoration.md", { kind: "accepted" }, markdown[2]!);
+    expect(documentRelationships(doc).map((r) => [r.kind, r.target.kind === "id" ? r.target.id : ""])).toEqual([
+      ["governing", "runstate.publication"],
+      ["supporting", "iro.runs"],
+    ]);
+  });
+
+  it("the arch.yaml example configures sources and tests", async () => {
+    const { readConfig } = await import("../../src/config.js");
+    const { MemorySource } = await import("../../src/integrations/git/file-source.js");
+    const result = readConfig(new MemorySource({ "openspec/arch.yaml": fencedBlocks("docs/references.md", "yaml")[0]! }));
+    expect(result).toEqual({ config: { sources: ["src/**/*.py"], tests: ["tests/**"] }, diagnostics: [] });
+  });
+
+  it("the python example's citation is found by the scanner", async () => {
+    const { citationsInText } = await import("../../src/references/index.js");
+    expect(citationsInText(fencedBlocks("docs/references.md", "python")[0]!).map((c) => c.raw)).toEqual(["§runstate.restoration"]);
+  });
+
+  it("every slug example matches the slug rule", async () => {
+    const { requirementSlug } = await import("../../src/integrations/openspec/specs.js");
+    expect(requirementSlug("Restoration keeps identities")).toBe("restoration-keeps-identities");
+  });
+});

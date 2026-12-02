@@ -6,7 +6,7 @@ function capture(): { io: Io; out: () => string; err: () => string } {
   let out = "";
   let err = "";
   return {
-    io: { stdout: { write: (t) => void (out += t) }, stderr: { write: (t) => void (err += t) }, cwd: process.cwd() },
+    io: { stdout: { write: (t) => void (out += t) }, stderr: { write: (t) => void (err += t) }, cwd: process.cwd(), env: process.env },
     out: () => out,
     err: () => err,
   };
@@ -17,6 +17,7 @@ describe("cli", () => {
     const c = capture();
     expect(await main([], c.io)).toBe(ExitCode.Ok);
     expect(c.out()).toContain("Usage: openspec-arch <command>");
+    expect(c.out()).toContain("impact");
   });
 
   it("prints the package version", async () => {

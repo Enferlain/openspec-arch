@@ -1,0 +1,97 @@
+import { parseArgs } from "node:util";
+import { findProjectRoot, loadProject } from "../../model/project.js";
+import { resolveId, resolveSpecRef, specView, type RelationshipKind, type ResolvedRelationship } from "../../references/index.js";
+import { ExitCode } from "../exit-codes.js";
+import { emit } from "../output.js";
+import type { Command } from "../types.js";
+
+const KIND_ORDER: RelationshipKind[] = ["governing", "requires", "supporting", "implementation", "verification", "work"];
+
+const describeSource = (r: ResolvedRelationship): string =>
+  r.source.kind === "unit"
+    ? `${r.source.id}${r.source.change === undefined ? "" : ` [proposed in ${r.source.change}]`}`
+    : r.source.kind === "bead"
+      ? `bead ${r.source.id}`
+      : r.source.path;
+
+/** `openspec-arch impact <id>`: everything that cites an ID or spec reference (spec: architecture-references, reverse lookup). */
+export const impactCommand: Command = {
+  name: "impact",
+  summary: "List everything that cites an ID or spec reference",
+  usage: "openspec-arch impact <id | spec:capability[/requirement]> [--json]",
+  async run(args, io) {
+    let parsed;
+    try {
+      parsed = parseArgs({ args, allowPositionals: true, options: { json: { type: "boolean" } } });
+    } catch (error) {
+      io.stderr.write(`openspec-arch impact: ${error instanceof Error ? error.message : String(error)}\nUsage: ${this.usage}\n`);
+      return ExitCode.Usage;
+    }
+    const json = parsed.values.json === true;
+    const raw = parsed.positionals[0];
+    if (raw === undefined || parsed.positionals.length > 1) {
+      io.stderr.write(`Usage: ${this.usage}\n`);
+      return ExitCode.Usage;
+    }
+    const root = findProjectRoot(io.cwd);
+    if (root === undefined) {
+      io.stderr.write("openspec-arch impact: no openspec/ directory found here or above\n");
+      return ExitCode.Usage;
+    }
+
+    const project = await loadProject(root, { env: io.env });
+    const input = raw.replace(/^§/, "");
+    let key: string | undefined;
+    let what: string;
+    let location: string | undefined;
+    if (input.startsWith("spec:")) {
+      const r = resolveSpecRef(specView(project.specs), input.slice(5));
+      if (r.kind === "capability") key = `spec:${r.capability.path}`;
+      else if (r.kind === "requirement" || r.kind === "renamed") {
+        key = `spec:${r.requirement.capability}/${r.requirement.slug}`;
+        location = `${r.requirement.path}:${r.requirement.line}`;
+      }
+      what = key === undefined ? `§${input} (unresolved)` : `§${key}`;
+    } else {
+      const r = resolveId(project.architecture.accepted.units, project.architecture.registry, input);
+      if (r.kind === "declared" || (r.kind === "renamed" && r.unit !== undefined)) {
+        const unit = r.kind === "declared" ? r.unit : r.unit!;
+        key = unit.id;
+        location = `${unit.path}:${unit.heading?.line ?? 1}`;
+        what = `${unit.id} (${unit.kind}${r.kind === "renamed" ? `, renamed from ${input}` : ""})`;
+      } else {
+        what = `${input} (${r.kind === "removed" ? "removed" : "not declared"})`;
+      }
+    }
+
+    const rels = key === undefined ? [] : (project.references.byTarget.get(key) ?? []);
+    const groups = KIND_ORDER.map((kind) => ({ kind, items: rels.filter((r) => r.kind === kind) })).filter((g) => g.items.length > 0);
+    const coverage = project.references.coverage;
+    const beadsLine =
+      coverage.beads.kind === "ok" ? `${coverage.beads.count} beads read live` : `beads not checked (${coverage.beads.reason})`;
+
+    const lines = [location === undefined ? what : `${what}  ${location}`];
+    if (groups.length === 0) lines.push("", "Nothing cites it.");
+    for (const g of groups) {
+      lines.push("", `${g.kind} (${g.items.length})`);
+      for (const r of g.items) lines.push(`  ${describeSource(r)}  ${r.path}${r.source.kind === "bead" ? "" : `:${r.line}`}`);
+    }
+    lines.push("", `Coverage: ${coverage.code.filesScanned} source/test files scanned; ${beadsLine}.`);
+
+    emit(
+      io.stdout,
+      {
+        data: {
+          target: key ?? null,
+          query: input,
+          location: location ?? null,
+          relationships: groups.flatMap((g) => g.items.map((r) => ({ kind: r.kind, source: r.source, path: r.path, line: r.line }))),
+          coverage,
+        },
+        text: lines.join("\n"),
+      },
+      json,
+    );
+    return key === undefined ? ExitCode.Findings : ExitCode.Ok;
+  },
+};

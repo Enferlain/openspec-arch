@@ -28,6 +28,7 @@
   "devDependencies": {
     "@types/mdast": "^4.0.4",
     "@types/node": "^20.19.43",
+    "@types/picomatch": "^4.0.3",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"
   },
@@ -38,6 +39,7 @@
     "mdast-util-to-string": "^4.0.0",
     "micromark-extension-frontmatter": "^2.0.0",
     "micromark-extension-gfm": "^3.0.0",
+    "picomatch": "^4.0.7",
     "yaml": "^2.9.1"
   }
 }

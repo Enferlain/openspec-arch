@@ -16,12 +16,12 @@
 
 ## 3. References
 
-- [ ] 3.1 Implement citation extraction from mdast (skipping code and inline code, `\§` escapes, trailing-dot handling) and relationship kinds by location; verify tests for citation-syntax, ignored-citation and location scenarios
-- [ ] 3.2 Implement redundant and uncited `requires` detection; verify tests for both scenarios
-- [ ] 3.3 Implement the OpenSpec spec parser over `FileSource` (main specs, change deltas, archived deltas), delta application (ADDED, MODIFIED, REMOVED, RENAMED), `§spec:` slugs, slug-collision errors, derived renames, change-view resolution and pending references in accepted architecture; verify tests using fixtures with an archived rename and a change that adds, renames and removes requirements, plus a contract test against `openspec show --type spec --json`
-- [ ] 3.4 Implement code/test scanning over globs from `arch.yaml` with scan coverage counts, and bead citation reading through `bd --json`; verify tests for docstring, moved-file and bead-citation scenarios (bd stubbed by a fixture script on PATH)
-- [ ] 3.5 Implement renamed/removed/unknown citation resolution and the reverse index behind `openspec-arch impact <id>`; verify tests for reverse lookup grouped by kind
-- [ ] 3.6 Document the citation grammar and relationship table in `docs/references.md`; verify its examples in a test
+- [x] 3.1 Implement citation extraction from mdast (skipping code and inline code, `\§` escapes, trailing-dot handling) and relationship kinds by location; verify tests for citation-syntax, ignored-citation and location scenarios
+- [x] 3.2 Implement redundant and uncited `requires` detection; verify tests for both scenarios
+- [x] 3.3 Implement the OpenSpec spec parser over `FileSource` (main specs, change deltas, archived deltas), delta application (ADDED, MODIFIED, REMOVED, RENAMED), `§spec:` slugs, slug-collision errors, derived renames, change-view resolution and pending references in accepted architecture; verify tests using fixtures with an archived rename and a change that adds, renames and removes requirements, plus a contract test against `openspec show --type spec --json`
+- [x] 3.4 Implement code/test scanning over globs from `arch.yaml` with scan coverage counts, and bead citation reading through `bd --json`; verify tests for docstring, moved-file and bead-citation scenarios (bd stubbed by a fixture script on PATH)
+- [x] 3.5 Implement renamed/removed/unknown citation resolution and the reverse index behind `openspec-arch impact <id>`; verify tests for reverse lookup grouped by kind
+- [x] 3.6 Document the citation grammar and relationship table in `docs/references.md`; verify its examples in a test
 
 ## 4. Fingerprints and project model
 

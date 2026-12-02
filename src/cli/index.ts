@@ -2,22 +2,14 @@
 import { readFileSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { ExitCode } from "./exit-codes.js";
-import { emit, type Writer } from "./output.js";
+import { impactCommand } from "./commands/impact.js";
+import { emit } from "./output.js";
+import type { Command, Io } from "./types.js";
 
-/** A subcommand. Commands are registered here as task groups add them. */
-export interface Command {
-  name: string;
-  summary: string;
-  run(args: string[], io: Io): Promise<ExitCode> | ExitCode;
-}
+export type { Command, Io } from "./types.js";
 
-export interface Io {
-  stdout: Writer;
-  stderr: Writer;
-  cwd: string;
-}
-
-export const commands: Command[] = [];
+/** Registered subcommands, in help order. */
+export const commands: Command[] = [impactCommand];
 
 export function version(): string {
   const pkgUrl = new URL("../../package.json", import.meta.url);
@@ -84,7 +76,7 @@ function isEntryPoint(): boolean {
 }
 
 if (isEntryPoint()) {
-  const io: Io = { stdout: process.stdout, stderr: process.stderr, cwd: process.cwd() };
+  const io: Io = { stdout: process.stdout, stderr: process.stderr, cwd: process.cwd(), env: process.env };
   main(process.argv.slice(2), io).then(
     (code) => {
       process.exitCode = code;
