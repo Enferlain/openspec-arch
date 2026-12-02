@@ -117,6 +117,7 @@ const ACTIONS: Record<string, string> = {
   "dependency-cycle": "Break the cycle: a consumer should not, through its dependencies, depend on itself.",
   "malformed-record": "Fix the record file, or record the review again.",
   "misplaced-record": "Move the record to the path given.",
+  "orphaned-review": "Remove the entry from the record; it no longer applies.",
 };
 
 const actionFor = (code: string): string => ACTIONS[code] ?? "See the message.";

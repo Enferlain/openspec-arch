@@ -7,7 +7,7 @@ import { RevisionSource } from "../integrations/git/git-sources.js";
 import { readSpecs } from "../integrations/openspec/specs.js";
 import type { Project } from "../model/project.js";
 import { resolveSpecRef, specView } from "../references/index.js";
-import { computeFreshness, type FreshnessReport, type RelationshipStatus, type TriageObligation } from "./index.js";
+import { canonicalizer, computeFreshness, type FreshnessReport, type RelationshipStatus, type TriageObligation } from "./index.js";
 import {
   fileState,
   reviewPath,
@@ -124,9 +124,19 @@ function headCommit(root: string): string | undefined {
   }
 }
 
-/** A token for the state a review was presented in: the record file plus every fingerprint shown. */
-function stateToken(project: Project, recordPath: string, shown: { dependency: string; consumerFingerprint?: string; dependencyFingerprint?: string }[]): string {
-  const parts = [fileState(project.root, recordPath), ...shown.map((s) => [s.dependency, s.consumerFingerprint ?? "-", s.dependencyFingerprint ?? "-"].join("|")).sort()];
+/**
+ * A token for the state a review was presented in: the record file, and for
+ * every relationship shown its status and every fingerprint involved, both
+ * those compared and those a recording would write. Any change between
+ * presenting and recording changes the token.
+ */
+function stateToken(project: Project, recordPath: string, shown: RelationshipStatus[]): string {
+  const parts = [
+    fileState(project.root, recordPath),
+    ...shown
+      .map((s) => [s.dependency, s.status, s.consumerFingerprint, s.dependencyFingerprint, s.currentConsumerFingerprint, s.currentDependencyFingerprint].map((x) => x ?? "-").join("|"))
+      .sort(),
+  ];
   return createHash("sha256").update(parts.join("\n")).digest("hex").slice(0, 16);
 }
 
@@ -189,6 +199,9 @@ export type RecordResult = { kind: "recorded"; path: string; dependencies: strin
  */
 export function recordReview(project: Project, request: RecordRequest): RecordResult {
   if (request.outcome === "deferred" && (request.obligation === undefined || request.obligation === "")) return { kind: "refused", reason: "a deferred review needs --obligation <bead>" };
+  // The record file as it is now; the write is refused if it changes before then.
+  const path = reviewPath(request.consumer, request.change);
+  const state = fileState(project.root, path);
   const report = computeFreshness(project);
   const presented = presentReview(project, report, request.consumer, request.change);
   if (presented.items.length === 0) return { kind: "refused", reason: `'${request.consumer}' has no governing dependencies${request.change === undefined ? "" : ` in change '${request.change}'`}` };
@@ -202,8 +215,16 @@ export function recordReview(project: Project, request: RecordRequest): RecordRe
   const unusable = chosen.filter((i) => i.status === "broken" || i.currentConsumerFingerprint === undefined || i.currentDependencyFingerprint === undefined);
   if (unusable.length > 0) return { kind: "refused", reason: `cannot record reviews of unresolved or unverifiable dependencies: ${unusable.map((i) => i.dependency).join(", ")}` };
 
-  const ownRecords = report.records.reviews.get(request.change ?? "")?.get(request.consumer);
-  const record: ReviewRecord = { consumer: request.consumer, dependencies: new Map(ownRecords?.dependencies ?? []) };
+  // Start from this consumer's existing record, including one still kept
+  // under an ID since renamed; entries for renamed dependencies are replaced.
+  const canonical = canonicalizer(project, request.change);
+  const existing = [...(report.records.reviews.get(request.change ?? "")?.values() ?? [])].filter((r) => canonical.id(r.consumer) === request.consumer);
+  const record: ReviewRecord = { consumer: request.consumer, dependencies: new Map() };
+  const exactLast = (r: ReviewRecord): number => (r.consumer === request.consumer ? 1 : 0);
+  for (const r of existing.sort((a, b) => exactLast(a) - exactLast(b))) for (const [k, v] of r.dependencies) record.dependencies.set(k, v);
+  for (const k of [...record.dependencies.keys()]) {
+    if (chosen.some((c) => c.dependency === canonical.dependency(k)) && !chosen.some((c) => c.dependency === k)) record.dependencies.delete(k);
+  }
   const at = (request.now ?? new Date()).toISOString().replace(/\.\d{3}Z$/, "Z");
   const commit = headCommit(project.root);
   for (const item of chosen) {
@@ -222,8 +243,6 @@ export function recordReview(project: Project, request: RecordRequest): RecordRe
     if (request.outcome === "deferred") entry.obligation = request.obligation!;
     record.dependencies.set(item.dependency, entry);
   }
-  const path = reviewPath(request.consumer, request.change);
-  const state = fileState(project.root, path);
   if (writeRecord(project.root, path, serializeReview(record), state) === "stale") return { kind: "stale" };
   return { kind: "recorded", path, dependencies: chosen.map((c) => c.dependency) };
 }
@@ -249,13 +268,14 @@ export function recordTriage(
   project: Project,
   request: { principle: string; affected: string[]; reason: string; reviewer: Reviewer; expect: string; now?: Date },
 ): RecordResult {
+  const path = triagePath(request.principle);
+  const state = fileState(project.root, path);
   const report = computeFreshness(project);
   const presented = presentTriage(project, report, request.principle);
   if (presented.obligation === undefined) return { kind: "refused", reason: `'${request.principle}' has no open triage obligation` };
   if (presented.token !== request.expect) return { kind: "stale" };
   const unknown = request.affected.filter((a) => !presented.consumers.includes(a));
   if (unknown.length > 0) return { kind: "refused", reason: `not consumers of '${request.principle}': ${unknown.join(", ")}` };
-  const path = triagePath(request.principle);
   const commit = headCommit(project.root);
   const content = serializeTriage({
     principle: request.principle,
@@ -267,6 +287,6 @@ export function recordTriage(
     at: (request.now ?? new Date()).toISOString().replace(/\.\d{3}Z$/, "Z"),
     ...(commit === undefined ? {} : { commit }),
   });
-  if (writeRecord(project.root, path, content, fileState(project.root, path)) === "stale") return { kind: "stale" };
+  if (writeRecord(project.root, path, content, state) === "stale") return { kind: "stale" };
   return { kind: "recorded", path, dependencies: request.affected };
 }

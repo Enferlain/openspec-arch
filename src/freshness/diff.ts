@@ -2,6 +2,7 @@ import { unitsOf, type ParsedDocument } from "../documents/parse.js";
 import { governingFingerprint } from "../fingerprints/index.js";
 import type { Project } from "../model/project.js";
 import type { ResolvedRelationship } from "../references/index.js";
+import { findCycles } from "./index.js";
 
 export interface GoverningChange {
   id: string;
@@ -73,25 +74,25 @@ export function diffImpact(base: Project, current: Project): DiffImpact {
     if (target === undefined || consumer === undefined || !isGoverningKind(r)) continue;
     consumersOf.set(target, [...new Set([...(consumersOf.get(target) ?? []), consumer])]);
   }
+  // Breadth-first: each consumer once, with its shortest path; linear in the graph's size.
   const directSet = new Set(direct.map((d) => d.consumer));
+  const reached = new Map<string, string[]>();
+  for (const d of direct) if (!reached.has(d.consumer)) reached.set(d.consumer, [d.consumer, d.dependency]);
+  const queue = [...reached.keys()];
   const indirect = new Map<string, { consumer: string; path: string[] }>();
-  const cycles = new Map<string, string[]>();
-  const walk = (node: string, path: string[]): void => {
+  for (let i = 0; i < queue.length; i++) {
+    const node = queue[i]!;
     for (const next of consumersOf.get(node) ?? []) {
-      if (path.includes(next)) {
-        // Paths are built newest first: the cycle runs from here back to `next`.
-        const cycle = path.slice(0, path.indexOf(next) + 1);
-        const min = [...cycle].sort()[0]!;
-        const rotated = [...cycle.slice(cycle.indexOf(min)), ...cycle.slice(0, cycle.indexOf(min))];
-        cycles.set(rotated.join(","), rotated);
-        continue;
-      }
-      const p = [next, ...path];
-      if (!directSet.has(next) && !indirect.has(next)) indirect.set(next, { consumer: next, path: p });
-      if (p.length < 64) walk(next, p);
+      if (reached.has(next)) continue;
+      const p = [next, ...reached.get(node)!];
+      reached.set(next, p);
+      queue.push(next);
+      if (!directSet.has(next)) indirect.set(next, { consumer: next, path: p });
     }
-  };
-  for (const d of direct) walk(d.consumer, [d.consumer, d.dependency]);
+  }
+  const edges: [string, string][] = [];
+  for (const [dependency, consumers] of consumersOf) for (const c of consumers) edges.push([c, dependency]);
+  const cycles = findCycles(edges);
 
   const byKey = <T extends { consumer?: string; dependency?: string; path: unknown }>(a: T, b: T): number => JSON.stringify(a) < JSON.stringify(b) ? -1 : 1;
   return {
@@ -99,6 +100,6 @@ export function diffImpact(base: Project, current: Project): DiffImpact {
     direct: direct.sort(byKey),
     indirect: [...indirect.values()].sort((a, b) => a.path.length - b.path.length || (a.consumer < b.consumer ? -1 : 1)),
     cited: cited.sort(byKey),
-    cycles: [...cycles.values()],
+    cycles,
   };
 }

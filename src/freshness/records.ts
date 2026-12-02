@@ -178,7 +178,10 @@ export function parseReview(path: string, text: string): { record?: ReviewRecord
     };
     if (str(v["commit"])) review.commit = v["commit"];
     if (str(v["obligation"])) review.obligation = v["obligation"];
-    if (review.outcome === "deferred" && review.obligation === undefined) entryFail("a deferred review needs an 'obligation' bead");
+    if (review.outcome === "deferred" && review.obligation === undefined) {
+      entryFail("a deferred review needs an 'obligation' bead; the entry is ignored");
+      continue;
+    }
     record.dependencies.set(key, review);
   }
   return { record, diagnostics };
