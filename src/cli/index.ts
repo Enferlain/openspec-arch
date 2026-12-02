@@ -114,7 +114,8 @@ if (isEntryPoint()) {
     interactive: process.stdin.isTTY === true && process.stdout.isTTY === true,
     ask: async (question) => {
       const { createInterface } = await import("node:readline/promises");
-      const rl = createInterface({ input: process.stdin, output: process.stdout });
+      // Questions go to stderr, so stdout stays machine-readable with --json.
+      const rl = createInterface({ input: process.stdin, output: process.stderr });
       try {
         return await rl.question(question);
       } finally {

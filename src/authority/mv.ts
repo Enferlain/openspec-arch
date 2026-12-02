@@ -7,6 +7,7 @@
 import { parseDocument as parseYamlDocument } from "yaml";
 import { REGISTRY_PATH } from "../documents/discover.js";
 import { isValidId } from "../documents/ids.js";
+import { resolveRename } from "../documents/registry.js";
 import { unitsOf, type ParsedDocument } from "../documents/parse.js";
 import { documentFingerprint, isSupportedNormalizer } from "../fingerprints/index.js";
 import { Fingerprinter, readRecords, reviewPath, serializeReview, serializeTriage, triagePath, type ReviewRecord } from "../freshness/index.js";
@@ -17,7 +18,7 @@ import { citationsInText } from "../references/index.js";
 import { validateProject, type Finding } from "../validation/index.js";
 import { archBase, computeAuthority, hasGoverning } from "./index.js";
 import { setArchBase } from "./overlay.js";
-import { acceptancePath, readAcceptance, serializeAcceptance, vouchedFingerprints } from "./records.js";
+import { acceptancePath, serializeAcceptance, vouchedFingerprints } from "./records.js";
 import { PlannedSource, type PlannedWrite } from "./transaction.js";
 
 interface Edit {
@@ -86,11 +87,13 @@ function declarationEdits(doc: ParsedDocument, from: string, to: string): Edit[]
   }
   for (const unit of units) {
     if (unit.kind !== "section" || (unit.id !== from && !unit.requires.includes(from)) || unit.heading === undefined) continue;
-    // The ID comment is the first non-blank line after the heading.
-    for (let i = unit.heading.line; i < lines.length; i++) {
-      if (lines[i]!.trim() === "") continue;
-      if (/^\s*<!--\s*id\s*:/.test(lines[i]!)) edits.push(...tokenEditsInLine(text, i + 1, from, to));
-      break;
+    // The ID comment is the first thing after the heading, and may span lines.
+    let start = unit.heading.line;
+    while (start < lines.length && lines[start]!.trim() === "") start++;
+    if (start >= lines.length || !/^\s*<!--/.test(lines[start]!)) continue;
+    for (let i = start; i < lines.length; i++) {
+      edits.push(...tokenEditsInLine(text, i + 1, from, to));
+      if (lines[i]!.includes("-->")) break;
     }
   }
   return edits;
@@ -138,15 +141,20 @@ export async function planMove(root: string, from: string, to: string, options: 
   const registryText = project.source.read(REGISTRY_PATH);
   const yamlDoc = parseYamlDocument(registryText.kind === "ok" ? registryText.text : "");
   if (yamlDoc.contents === null) yamlDoc.contents = yamlDoc.createNode({}) as never;
+  // `renamed:` with nothing under it is null, not a mapping.
+  const renamedNode = yamlDoc.get("renamed", true) as { items?: unknown } | null | undefined;
+  if (renamedNode === null || renamedNode === undefined || !Array.isArray(renamedNode.items)) yamlDoc.set("renamed", yamlDoc.createNode({}));
   yamlDoc.setIn(["renamed", from], to);
   texts.set(REGISTRY_PATH, yamlDoc.toString({ lineWidth: 0 }));
   if (project.config.principles.includes(from)) {
     const config = project.source.read("openspec/arch.yaml");
     if (config.kind === "ok") {
-      const doc = parseYamlDocument(config.text);
-      const list = doc.get("principles", true) as { items: { value: unknown }[] } | undefined;
-      for (const item of list?.items ?? []) if (item.value === from) item.value = to;
-      texts.set("openspec/arch.yaml", doc.toString({ lineWidth: 0 }));
+      // Only the 'principles' entry changes, token by token; the rest of the file stays as written.
+      const lines = config.text.split("\n");
+      const start = lines.findIndex((l) => /^principles\s*:/.test(l));
+      const list: Edit[] = [];
+      for (let i = start; start !== -1 && i < lines.length && (i === start || !/^\S/.test(lines[i]!)); i++) list.push(...tokenEditsInLine(config.text, i + 1, from, to));
+      texts.set("openspec/arch.yaml", applyEdits(config.text, list));
     }
   }
 
@@ -171,19 +179,25 @@ export async function planMove(root: string, from: string, to: string, options: 
   const fpBefore = new Fingerprinter(project, project.views.get());
   const fpAfter = new Fingerprinter(after, after.views.get());
   const editorial: string[] = [];
-  const acceptance = readAcceptance(project.source);
+  const acceptance = authorityBefore.acceptance;
+  // A record may still be kept under an ID renamed earlier in ids.yaml; it belongs to the ID that name leads to.
+  const current = (id: string): string => {
+    const r = resolveRename(registry, id);
+    return r.kind === "renamed" ? r.id : id;
+  };
   for (const record of acceptance.records.values()) {
-    const id = rename(record.id);
-    const unit = after.architecture.accepted.units.get(id);
+    const owner = current(record.id);
+    const id = owner === from ? to : record.id;
+    const unit = after.architecture.accepted.units.get(rename(owner));
     let updated = { ...record, id };
-    const before = authorityBefore.units.get(record.id);
-    if (unit !== undefined && hasGoverning(unit) && before?.authority.kind === "accepted" && isSupportedNormalizer(record.accepted.normalizer)) {
-      const was = fpBefore.dependency(record.id, record.accepted.normalizer)?.fingerprint;
-      const now = fpAfter.dependency(id, record.accepted.normalizer)?.fingerprint;
+    const before = authorityBefore.units.get(owner);
+    if (unit !== undefined && hasGoverning(unit) && before?.authority.kind === "accepted" && before.authority.record === record && isSupportedNormalizer(record.accepted.normalizer)) {
+      const was = fpBefore.dependency(owner, record.accepted.normalizer)?.fingerprint;
+      const now = fpAfter.dependency(rename(owner), record.accepted.normalizer)?.fingerprint;
       if (was !== undefined && now !== undefined && was !== now && !vouchedFingerprints(record).has(now)) {
         const at = (options.now ?? new Date()).toISOString().replace(/\.\d{3}Z$/, "Z");
         updated = { ...updated, editorial: [...record.editorial, { from: was, to: now, reason: `openspec-arch mv ${from} ${to}: citations rewritten`, by: options.by, at, ...(options.commit === undefined ? {} : { commit: options.commit }) }] };
-        editorial.push(id);
+        editorial.push(rename(owner));
       }
     }
     if (id !== record.id || updated.editorial !== record.editorial) {

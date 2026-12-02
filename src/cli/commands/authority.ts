@@ -5,7 +5,7 @@ import { checkArchive } from "../../authority/archive.js";
 import { markSeen, planWithdraw, recordEditorial } from "../../authority/editorial.js";
 import { planMove } from "../../authority/mv.js";
 import { planOverlay } from "../../authority/overlay.js";
-import { applyWrites, TransactionError } from "../../authority/transaction.js";
+import { applyWrites, TransactionError, type PlannedWrite } from "../../authority/transaction.js";
 import { detectReviewer, headCommit } from "../../freshness/review.js";
 import { listBeads, updateBeadDescription } from "../../integrations/beads/index.js";
 import { findProjectRoot, loadProject } from "../../model/project.js";
@@ -41,6 +41,18 @@ function approverName(root: string, env: NodeJS.ProcessEnv): string {
     // Fall through.
   }
   return env["USER"] ?? env["USERNAME"] ?? "unknown";
+}
+
+/** Apply writes as a transaction, reporting a failure (after which every file is as it was). */
+function apply(io: Io, name: string, root: string, writes: PlannedWrite[]): boolean {
+  try {
+    applyWrites(root, name, writes);
+    return true;
+  } catch (error) {
+    if (!(error instanceof TransactionError)) throw error;
+    io.stderr.write(`openspec-arch ${name}: ${error.message}\n`);
+    return false;
+  }
 }
 
 const indent = (lines: string[], by = "      "): string[] => lines.map((l) => `${by}${l}`);
@@ -115,15 +127,16 @@ export const acceptCommand: Command = {
       );
       return ExitCode.Findings;
     }
-    io.stdout.write(`${renderPlan(first.plan, decision, request.approver).join("\n")}\n\n`);
+    // The plan goes where the person reads it; with --json, stdout holds only the result.
+    (values["json"] === true ? io.stderr : io.stdout).write(`${renderPlan(first.plan, decision, request.approver).join("\n")}\n\n`);
     const answer = (await io.ask("Accept? [y/N] ")).trim().toLowerCase();
     if (answer !== "y" && answer !== "yes") {
-      io.stdout.write("Nothing was changed.\n");
+      io.stderr.write("Nothing was changed.\n");
       return ExitCode.Findings;
     }
     // Plan again: anything that changed while the question was open must be seen first.
     const second = await planAccept(root, request);
-    const same = (a: AcceptPlan, b: AcceptPlan): boolean => JSON.stringify(a.writes) === JSON.stringify(b.writes);
+    const same = (a: AcceptPlan, b: AcceptPlan): boolean => JSON.stringify(a) === JSON.stringify(b);
     if (second.kind !== "planned" || !same(first.plan, second.plan)) {
       io.stderr.write("openspec-arch accept: the files changed while waiting for confirmation; nothing was changed. Run it again.\n");
       return ExitCode.Findings;
@@ -168,7 +181,7 @@ says the overlay already includes it.`,
       io.stderr.write(`openspec-arch overlay: ${result.reason}\n`);
       return ExitCode.Findings;
     }
-    applyWrites(root, "overlay", [result.write]);
+    if (!apply(io, "overlay", root, [result.write])) return ExitCode.Findings;
     const text = values["rebase"] === true ? `Rebased ${result.write.path} on the current accepted text.` : `Created ${result.write.path} from ${result.document}. Edit it; the maintainer accepts it with 'openspec-arch accept ${positionals[0]} --change ${change} --decision <source>'.`;
     emit(io.stdout, { data: { path: result.write.path, base: result.base ?? null }, text }, values["json"] === true);
     return ExitCode.Ok;
@@ -256,7 +269,7 @@ export const withdrawCommand: Command = {
       io.stderr.write(`openspec-arch withdraw: ${plan.reason}\n`);
       return ExitCode.Findings;
     }
-    applyWrites(root, "withdraw", plan.writes);
+    if (!apply(io, "withdraw", root, plan.writes)) return ExitCode.Findings;
     emit(io.stdout, { data: plan, text: `Withdrew ${plan.documents.join(", ")}${plan.dropped.length === 0 ? "" : `, and ${plan.dropped.length} review entries about them`}.` }, parsed.values["json"] === true);
     return ExitCode.Ok;
   },
@@ -346,7 +359,7 @@ identical to the accepted text are reconciled: the check removes them.`,
       io.stderr.write(`openspec-arch archive-check: ${check.refused}\n`);
       return ExitCode.Usage;
     }
-    if (check.writes.length > 0) applyWrites(root, "archive-check", check.writes);
+    if (check.writes.length > 0 && !apply(io, "archive-check", root, check.writes)) return ExitCode.Findings;
     const lines = [`Archive check for ${change}: ${check.passed ? "passed" : "failed"}.`];
     if (check.reconciled.length > 0) lines.push("", `Reconciled overlays removed (${check.reconciled.length}):`, ...check.reconciled.map((o) => `  ${o.path}`));
     if (check.pending.length > 0) {

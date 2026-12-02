@@ -7,7 +7,7 @@ import { unitsOf, type ParsedDocument } from "../documents/parse.js";
 import { canonicalizer, readRecords, reviewPath, serializeReview, writeRecord, type Reviewer, type ReviewRecord } from "../freshness/index.js";
 import type { Project } from "../model/project.js";
 import { resolveId } from "../references/index.js";
-import { computeAuthority, type AuthorityReport } from "./index.js";
+import { computeAuthority, hasGoverning, type AuthorityReport } from "./index.js";
 import { acceptancePath, chainEnd, serializeAcceptance, type AcceptanceRecord } from "./records.js";
 import type { PlannedWrite } from "./transaction.js";
 
@@ -31,6 +31,7 @@ export function recordEditorial(project: Project, request: { id: string; reason:
   if (u.authority.kind === "accepted") return { kind: "refused", reason: `'${u.id}' already matches its accepted text; there is nothing to record` };
   if (u.authority.kind === "unverifiable") return { kind: "refused", reason: `the acceptance of '${u.id}' used a normalizer this version cannot run; it needs accepting again` };
   const record = u.authority.record;
+  if (record !== undefined && !hasGoverning(u.unit)) return { kind: "refused", reason: `'${u.id}' no longer has governing text; removing a guarantee changes its meaning, so the maintainer has to accept it` };
   if (record === undefined) return { kind: "refused", reason: `'${u.id}' has never been accepted; an editorial entry records rewording of accepted text, so the maintainer has to accept it` };
   const path = acceptancePath(record.id);
   const from = chainEnd(record);

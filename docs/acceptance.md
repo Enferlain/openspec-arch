@@ -19,6 +19,16 @@ Unaccepted governing text is a validation error (`unaccepted-governing`), so the
 - if the meaning didn't change, record it as [editorial](#editorial-entries);
 - have the maintainer accept it in place.
 
+## Starting out
+
+Architecture written directly in `openspec/architecture/` is unaccepted until the maintainer accepts it. That covers a project's first documents, and every document when a project starts using openspec-arch, so validation and the pre-commit hook fail until then. `openspec-arch status` lists what is unaccepted. Accept several IDs in place at once, with one confirmation:
+
+```sh
+openspec-arch accept runstate runstate.publication --decision "initial architecture"
+```
+
+Content migrated from older design documents will be accepted with its provenance through `accept --import`, which comes with migration.
+
 ## Overlays
 
 A change proposes new or revised architecture under `openspec/changes/<change>/architecture/`, at the same relative path as the document it replaces. An overlay replaces the whole document in that change's view: an ID the overlay leaves out is removed there. Overlays are proposals, so their governing text never fails validation for being unaccepted.
@@ -51,7 +61,7 @@ openspec-arch accept runstate.publication --change rework-swap --decision sd-scr
 Acceptance is one transaction:
 1. Every write is computed first: the promoted documents (without `arch-base`), the removed overlays, the acceptance records and the carried-over reviews.
 2. The resulting tree is validated. Any error the result would introduce aborts the acceptance, with nothing written.
-3. The writes are applied under a journal of the original contents. If the process is interrupted, the next `openspec-arch` command restores every file and says so.
+3. The writes are applied under a journal of the original contents. If a write fails, every file is restored before the error is reported. If the process is interrupted, the next `openspec-arch` command in the project restores every file and says so. One transaction runs per project at a time.
 
 Reviews recorded in the change about the promoted IDs, whether by consumers inside the overlay or by accepted consumers reviewed in the change against the proposed text, move to `openspec/.arch/reviews/` where both fingerprints match the accepted result. The others are dropped, since they were made against other text. Accepting one change's overlay makes other changes' overlays of the same document need a rebase.
 

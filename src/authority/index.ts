@@ -95,11 +95,12 @@ export function computeAuthority(project: Project, acceptance: AcceptanceSet = r
   for (const [id, unit] of view.set.units) {
     const doc = docs.get(id);
     if (doc === undefined) continue;
-    if (!hasGoverning(unit)) {
+    const record = byId.get(id);
+    // Without governing text there is nothing to accept, unless some was accepted: removing it is a change too.
+    if (!hasGoverning(unit) && record === undefined) {
       units.set(id, { id, unit, doc, authority: { kind: "none" } });
       continue;
     }
-    const record = byId.get(id);
     if (record === undefined) {
       units.set(id, { id, unit, doc, authority: { kind: "unaccepted", reason: "no-record" }, fingerprint: governingFingerprint(doc, unit).value });
       continue;
@@ -124,7 +125,9 @@ export function computeAuthority(project: Project, acceptance: AcceptanceSet = r
       const message =
         u.authority.reason === "no-record"
           ? `the governing text of '${u.id}' has never been accepted`
-          : `the governing text of '${u.id}' changed since it was accepted (decision '${u.authority.record!.accepted.decision}')`;
+          : !hasGoverning(u.unit)
+            ? `the governing text of '${u.id}' was removed since it was accepted (decision '${u.authority.record!.accepted.decision}')`
+            : `the governing text of '${u.id}' changed since it was accepted (decision '${u.authority.record!.accepted.decision}')`;
       diagnostics.push(diagnostic("unaccepted-governing", "error", message, u.doc.path, at));
     } else if (u.authority.kind === "unverifiable") {
       diagnostics.push(

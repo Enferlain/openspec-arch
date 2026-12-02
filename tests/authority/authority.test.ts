@@ -248,7 +248,7 @@ describe("7.3 interactive, transactional acceptance", () => {
     const journal = journalPath(repo.root);
     mkdirSync(dirname(journal), { recursive: true });
     // The parent process is alive: its transaction is in progress, not interrupted.
-    writeFileSync(journal, JSON.stringify({ version: 1, operation: "accept", pid: process.ppid, host: hostname(), files: [{ path: "openspec/architecture/b.md", original: null }] }));
+    writeFileSync(journal, JSON.stringify({ version: 1, operation: "accept", root: repo.root, pid: process.ppid, host: hostname(), files: [{ path: "openspec/architecture/b.md", original: null }] }));
     const r = await cli(["status"]);
     expect(r.err).toBe("");
     expect(existsSync(join(repo.root, "openspec/architecture/b.md"))).toBe(true);

@@ -173,6 +173,11 @@ describe("docs/acceptance.md examples", () => {
         if (command.includes("accept")) repo.write({ [overlay]: repo.read(overlay).replace("A single swap.", "A two-phase swap.") });
         if (command.includes("editorial") || command.includes("seen")) repo.write({ "openspec/architecture/runstate.md": runstate("runstate.publication", "One single swap.") });
         if (command.includes("seen")) await run('openspec-arch editorial runstate.publication --reason "wording"', false);
+        if (command.includes("initial architecture")) {
+          const { rmSync } = await import("node:fs");
+          rmSync(`${repo.root}/openspec/.arch/acceptance`, { recursive: true, force: true });
+          repo.write({ "openspec/architecture/runstate.md": "---\nid: runstate\n---\n# Run state\n\n## What holds\n\n- One owner.\n\n## Publication\n<!-- id: runstate.publication -->\n\n### What holds\n\n- A single swap.\n" });
+        }
         const r = await run(command);
         expect(r.code, `${command}\n${r.err}`).toBe(0);
         results.push(command);
@@ -180,6 +185,6 @@ describe("docs/acceptance.md examples", () => {
         repo.dispose();
       }
     }
-    expect(results.map((c) => c.split(" ")[1])).toEqual(["overlay", "overlay", "accept", "editorial", "seen", "seen", "withdraw", "mv", "archive-check"]);
+    expect(results.map((c) => c.split(" ")[1])).toEqual(["accept", "overlay", "overlay", "accept", "editorial", "seen", "seen", "withdraw", "mv", "archive-check"]);
   });
 });

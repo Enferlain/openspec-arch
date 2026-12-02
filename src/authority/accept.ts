@@ -170,7 +170,9 @@ function planInPlace(project: Project, authority: AuthorityReport, request: Acce
     plan.ids.push(previous === undefined ? { id: u.id, kind: record === undefined ? "added" : "changed", text } : { id: u.id, kind: "changed", diff: lineDiff(previous, text) });
     byDoc.set(u.doc.path, plan);
     if (record !== undefined && record.id !== u.id) writes.push({ path: acceptancePath(record.id), content: null });
-    writes.push({ path: acceptancePath(u.id), content: serializeAcceptance(newRecord(u.id, governingFingerprint(u.doc, u.unit).value, request, at)) });
+    // Accepting the removal of all governing text leaves nothing to record.
+    if (!hasGoverning(u.unit)) writes.push({ path: acceptancePath(u.id), content: null });
+    else writes.push({ path: acceptancePath(u.id), content: serializeAcceptance(newRecord(u.id, governingFingerprint(u.doc, u.unit).value, request, at)) });
   }
   if (reasons.length > 0) return { reasons };
   const changed = new Set([...byDoc.values()].flatMap((d) => d.ids.map((i) => i.id)));
@@ -265,8 +267,16 @@ function carryReviews(project: Project, after: Project, change: string, plan: Ac
   const canonical = canonicalizer(after, undefined);
   const accepted = new Fingerprinter(after, after.views.get());
   const proposed = new Fingerprinter(after, after.views.get(change));
+  // Accepted records by current consumer ID; one kept under a renamed ID moves to the current one when written.
   const acceptedRecords = new Map<string, ReviewRecord>();
-  for (const r of records.reviews.get("")?.values() ?? []) acceptedRecords.set(r.consumer, { consumer: r.consumer, dependencies: new Map(r.dependencies) });
+  const formerPaths = new Map<string, string[]>();
+  for (const r of records.reviews.get("")?.values() ?? []) {
+    const consumer = canonical.id(r.consumer);
+    const merged = acceptedRecords.get(consumer) ?? { consumer, dependencies: new Map<string, DependencyReview>() };
+    for (const [dep, entry] of r.dependencies) if (r.consumer === consumer || !merged.dependencies.has(dep)) merged.dependencies.set(dep, entry);
+    acceptedRecords.set(consumer, merged);
+    if (r.consumer !== consumer) formerPaths.set(consumer, [...(formerPaths.get(consumer) ?? []), reviewPath(r.consumer)]);
+  }
   const writes: PlannedWrite[] = [];
   for (const record of [...fromChange.values()].sort((a, b) => (a.consumer < b.consumer ? -1 : 1))) {
     const remaining: ReviewRecord = { consumer: record.consumer, dependencies: new Map() };
@@ -283,6 +293,7 @@ function carryReviews(project: Project, after: Project, change: string, plan: Ac
         target.dependencies.set(dependency, entry);
         acceptedRecords.set(consumer, target);
         writes.push({ path: reviewPath(consumer), content: serializeReview(target) });
+        for (const former of formerPaths.get(consumer) ?? []) writes.push({ path: former, content: null });
         plan.carried.push(label);
       } else {
         plan.discarded.push(label);
