@@ -65,7 +65,7 @@ Acceptance is one transaction:
 
 Every command that writes (transactions, and the record writes of `review`, `triage`, `editorial` and `seen`) takes the same project lock. A transaction's plan is made from one snapshot, and under the lock every file it writes is first checked to be as that snapshot saw it. A plan made before another writer's change is refused, with nothing written, rather than overwriting it.
 
-Reviews recorded in the change about the promoted IDs, whether by consumers inside the overlay or by accepted consumers reviewed in the change against the proposed text, move to `openspec/.arch/reviews/` where both fingerprints match the accepted result. The others are dropped, since they were made against other text. Accepting one change's overlay makes other changes' overlays of the same document need a rebase.
+Reviews recorded in the change about the promoted IDs, whether by consumers inside the overlay or by accepted consumers reviewed in the change against the proposed text, move to `openspec/.arch/reviews/` where both fingerprints match the accepted result. The others are dropped, since they were made against other text. A [principle triage](freshness.md#principles) made in the change is carried over the same way, when it was made against the accepted text. The confirmation says which triage carries over, and which principles the acceptance leaves needing triage. Accepting one change's overlay makes other changes' overlays of the same document need a rebase.
 
 ### Only at a terminal
 
@@ -123,7 +123,7 @@ openspec-arch seen runstate.publication
 openspec-arch withdraw --change rework-swap runstate.publication
 ```
 
-removes the overlay document from the change, with the change's reviews about its IDs. It doesn't need a terminal: it never changes accepted text.
+removes the overlay document from the change, with the change's reviews and principle triage about its IDs. It doesn't need a terminal: it never changes accepted text.
 
 ## Renaming an ID
 
@@ -135,7 +135,7 @@ renames an accepted ID as one transaction:
 - its declaration, and copies of it in overlays;
 - a `renamed` entry in `ids.yaml`;
 - every citation and `requires` entry in Markdown, code, tests and instruction files, each rewritten at its exact position;
-- its acceptance, review and triage records, and the `principles` entry in `arch.yaml`.
+- its acceptance, review and triage records (in accepted architecture and in changes), and the `principles` entry in `arch.yaml`.
 
 It refuses when the new ID is already declared, or recorded in `ids.yaml`, and changes nothing.
 

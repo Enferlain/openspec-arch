@@ -45,6 +45,8 @@ export interface RelationshipStatus {
 }
 
 export interface TriageObligation {
+  /** The change whose view rewords the principle; absent for accepted architecture. */
+  change?: string;
   principle: string;
   fingerprint: string;
   /** Consumers whose reviews predate the principle's current text. */
@@ -162,10 +164,14 @@ export function computeFreshness(project: Project, records?: RecordSet): Freshne
   const triage: TriageObligation[] = [];
   const diagnostics: Diagnostic[] = [...recordSet.diagnostics];
 
+  const acceptedFp = new Fingerprinter(project, project.views.get());
   for (const change of [undefined, ...changes]) {
     const view = project.views.get(change);
-    const fp = new Fingerprinter(project, view);
+    const fp = change === undefined ? acceptedFp : new Fingerprinter(project, view);
     const principles = principlesIn(project, view);
+    // The triage that applies in this view: the change's own, else the accepted one (as for reviews).
+    const ownTriage = recordSet.triage.get(change ?? "");
+    const triageFor = (principle: string): TriageRecord | undefined => ownTriage?.get(principle) ?? (change === undefined ? undefined : recordSet.triage.get("")?.get(principle));
     const canonical = canonicalizer(project, change);
     // Records by canonical consumer and dependency: a review kept under an ID
     // since renamed in ids.yaml, or a requirement since renamed, still counts.
@@ -245,7 +251,7 @@ export function computeFreshness(project: Project, records?: RecordSet): Freshne
         // A principle's change makes a consumer suspect only once a triage
         // names it, and it stays suspect until it is reviewed against the
         // triaged text or later, even if the principle changes again meanwhile.
-        const t = recordSet.triage.get(g.dependency);
+        const t = triageFor(g.dependency);
         dependencyChanged = t !== undefined && (t.affected.includes(g.consumer) || t.outstanding.includes(g.consumer)) && record.fingerprint !== t.fingerprint;
       }
       const status: Status = consumerChanged || dependencyChanged ? "suspect" : record.outcome === "deferred" ? "deferred" : record.outcome === "escalated" ? "escalated" : "current";
@@ -259,20 +265,21 @@ export function computeFreshness(project: Project, records?: RecordSet): Freshne
       });
     }
 
-    // One triage obligation per principle whose text moved past what its consumers were reviewed against.
-    if (change === undefined) {
-      const byPrinciple = new Map<string, string[]>();
-      for (const s of relationships.filter((r) => r.change === undefined && r.principle && r.record !== undefined && isSupportedNormalizer(r.record.normalizer))) {
-        const current = fp.dependency(s.dependency, s.record!.normalizer)?.fingerprint;
-        if (current !== undefined && current !== s.record!.fingerprint) byPrinciple.set(s.dependency, [...(byPrinciple.get(s.dependency) ?? []), s.consumer]);
-      }
-      for (const [principle, consumers] of [...byPrinciple].sort(([a], [b]) => (a < b ? -1 : 1))) {
-        const current = fp.dependency(principle, CURRENT_NORMALIZER)!.fingerprint;
-        const record = recordSet.triage.get(principle);
-        if (record !== undefined && record.fingerprint === current) continue;
-        // Consumers already named by an earlier triage stay suspect; the obligation is about the rest.
-        triage.push({ principle, fingerprint: current, consumers: [...new Set(consumers)].sort(), ...(record === undefined ? {} : { record }) });
-      }
+    // One triage obligation per principle whose text moved past what its consumers were reviewed against:
+    // in accepted architecture, and in each change whose view rewords the principle. A change that leaves
+    // the principle as accepted has the accepted obligation, reported once.
+    const byPrinciple = new Map<string, string[]>();
+    for (const s of relationships.filter((r) => (r.change ?? "") === (change ?? "") && r.principle && r.record !== undefined && isSupportedNormalizer(r.record.normalizer))) {
+      const current = fp.dependency(s.dependency, s.record!.normalizer)?.fingerprint;
+      if (current !== undefined && current !== s.record!.fingerprint) byPrinciple.set(s.dependency, [...(byPrinciple.get(s.dependency) ?? []), s.consumer]);
+    }
+    for (const [principle, consumers] of [...byPrinciple].sort(([a], [b]) => (a < b ? -1 : 1))) {
+      const current = fp.dependency(principle, CURRENT_NORMALIZER)!.fingerprint;
+      if (change !== undefined && acceptedFp.dependency(principle, CURRENT_NORMALIZER)?.fingerprint === current) continue;
+      const record = triageFor(principle);
+      if (record !== undefined && record.fingerprint === current) continue;
+      // Consumers already named by an earlier triage stay suspect; the obligation is about the rest.
+      triage.push({ ...(change === undefined ? {} : { change }), principle, fingerprint: current, consumers: [...new Set(consumers)].sort(), ...(record === undefined ? {} : { record }) });
     }
   }
 

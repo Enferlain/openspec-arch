@@ -233,15 +233,20 @@ export async function planMove(root: string, from: string, to: string, options: 
       writes.push({ path: reviewPath(consumer, view), content: serializeReview(updated) });
     }
   }
-  for (const t of records.triage.values()) {
-    const principle = rename(t.principle);
-    const affected = t.affected.map(rename);
-    const outstanding = t.outstanding.map(rename);
-    const was = fpBefore.dependency(t.principle, t.normalizer)?.fingerprint;
-    const fingerprint = was === t.fingerprint ? (fpAfter.dependency(principle, t.normalizer)?.fingerprint ?? t.fingerprint) : t.fingerprint;
-    if (principle === t.principle && fingerprint === t.fingerprint && affected.join() === t.affected.join() && outstanding.join() === t.outstanding.join()) continue;
-    if (principle !== t.principle) writes.push({ path: triagePath(t.principle), content: null });
-    writes.push({ path: triagePath(principle), content: serializeTriage({ ...t, principle, fingerprint, affected, outstanding }) });
+  for (const [key, byPrinciple] of records.triage) {
+    const view = key === "" ? undefined : key;
+    const fb = new Fingerprinter(project, project.views.get(view));
+    const fa = new Fingerprinter(after, after.views.get(view));
+    for (const t of byPrinciple.values()) {
+      const principle = rename(t.principle);
+      const affected = t.affected.map(rename);
+      const outstanding = t.outstanding.map(rename);
+      const was = isSupportedNormalizer(t.normalizer) ? fb.dependency(t.principle, t.normalizer)?.fingerprint : undefined;
+      const fingerprint = was !== undefined && was === t.fingerprint ? (fa.dependency(principle, t.normalizer)?.fingerprint ?? t.fingerprint) : t.fingerprint;
+      if (principle === t.principle && fingerprint === t.fingerprint && affected.join() === t.affected.join() && outstanding.join() === t.outstanding.join()) continue;
+      if (principle !== t.principle) writes.push({ path: triagePath(t.principle, view), content: null });
+      writes.push({ path: triagePath(principle, view), content: serializeTriage({ ...t, principle, fingerprint, affected, outstanding }) });
+    }
   }
   writes = [...new Map(writes.map((w) => [w.path, w])).values()];
 

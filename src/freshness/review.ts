@@ -285,15 +285,21 @@ function notWritten(result: Exclude<WriteResult, "written">): RecordResult {
  * Consumers an earlier triage of the principle named that have not been
  * reviewed since: still suspect, and carried into the next triage record.
  */
-function outstandingFor(report: FreshnessReport, principle: string): string[] {
+export function outstandingFor(report: FreshnessReport, principle: string, change?: string): string[] {
   return [
-    ...new Set(report.relationships.filter((r) => r.change === undefined && r.dependency === principle && r.status === "suspect" && r.dependencyChanged === true).map((r) => r.consumer)),
+    ...new Set(
+      report.relationships.filter((r) => (r.change ?? "") === (change ?? "") && r.dependency === principle && r.status === "suspect" && r.dependencyChanged === true).map((r) => r.consumer),
+    ),
   ].sort();
 }
 
 export interface TriagePresentation {
   obligation?: TriageObligation;
   principle: string;
+  /** The change whose view is triaged; absent for accepted architecture. */
+  change?: string;
+  /** Changes with an open triage of the principle, when this view has none. */
+  elsewhere: string[];
   consumers: string[];
   /** Consumers named by an earlier triage and not reviewed since; they stay affected whatever this triage says. */
   outstanding: string[];
@@ -301,24 +307,43 @@ export interface TriagePresentation {
   token: string;
 }
 
-export function presentTriage(project: Project, report: FreshnessReport, principle: string): TriagePresentation {
-  const obligation = report.triage.find((t) => t.principle === principle);
-  const consumers = [...new Set(report.relationships.filter((r) => r.change === undefined && r.dependency === principle).map((r) => r.consumer))].sort();
-  const current = dependencyText(project, undefined, principle);
+export function presentTriage(project: Project, report: FreshnessReport, principle: string, change?: string): TriagePresentation {
+  const inView = (r: { change?: string }): boolean => (r.change ?? "") === (change ?? "");
+  const obligation = report.triage.find((t) => t.principle === principle && inView(t));
+  const elsewhere = obligation === undefined ? report.triage.filter((t) => t.principle === principle && !inView(t)).map((t) => t.change ?? "") : [];
+  const consumers = [...new Set(report.relationships.filter((r) => inView(r) && r.dependency === principle).map((r) => r.consumer))].sort();
+  const current = dependencyText(project, change, principle);
   const fp = obligation?.fingerprint ?? "-";
-  const token = createHash("sha256").update([fileState(project.root, triagePath(principle)), fp, ...consumers].join("\n")).digest("hex").slice(0, 16);
-  return { ...(obligation === undefined ? {} : { obligation }), principle, consumers, outstanding: outstandingFor(report, principle), ...(current === undefined ? {} : { current }), token };
+  const token = createHash("sha256").update([fileState(project.root, triagePath(principle, change)), fp, ...consumers].join("\n")).digest("hex").slice(0, 16);
+  return {
+    ...(obligation === undefined ? {} : { obligation }),
+    principle,
+    ...(change === undefined ? {} : { change }),
+    elsewhere,
+    consumers,
+    outstanding: outstandingFor(report, principle, change),
+    ...(current === undefined ? {} : { current }),
+    token,
+  };
+}
+
+/** Why there is nothing to triage, pointing to the view that has something when there is one. */
+export function noObligation(principle: string, change: string | undefined, elsewhere: string[]): string {
+  const where = change === undefined ? "" : ` in change '${change}'`;
+  if (elsewhere.length === 0) return `'${principle}' has no open triage obligation${where}`;
+  const views = elsewhere.map((c) => (c === "" ? "accepted architecture (without --change)" : `change '${c}' (--change ${c})`));
+  return `'${principle}' has no open triage obligation${where}; it has one in ${views.join(" and ")}`;
 }
 
 export function recordTriage(
   project: Project,
-  request: { principle: string; affected: string[]; reason: string; reviewer: Reviewer; expect: string; now?: Date; lockHeld?: boolean },
+  request: { principle: string; change?: string; affected: string[]; reason: string; reviewer: Reviewer; expect: string; now?: Date; lockHeld?: boolean },
 ): RecordResult {
-  const path = triagePath(request.principle);
+  const path = triagePath(request.principle, request.change);
   const report = computeFreshness(project);
   const state = readState(report.records, path);
-  const presented = presentTriage(project, report, request.principle);
-  if (presented.obligation === undefined) return { kind: "refused", reason: `'${request.principle}' has no open triage obligation` };
+  const presented = presentTriage(project, report, request.principle, request.change);
+  if (presented.obligation === undefined) return { kind: "refused", reason: noObligation(request.principle, request.change, presented.elsewhere) };
   if (presented.token !== request.expect) return { kind: "stale" };
   const unknown = request.affected.filter((a) => !presented.consumers.includes(a));
   if (unknown.length > 0) return { kind: "refused", reason: `not consumers of '${request.principle}': ${unknown.join(", ")}` };

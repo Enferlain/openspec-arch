@@ -108,6 +108,14 @@ Recording the triage clears the obligation. The consumers named as affected beco
 
 Only a review clears a consumer's obligation. If the principle changes again before a consumer named by the last triage has been reviewed, the next triage lists it as still affected and carries it into its record (`outstanding`), whatever that triage names.
 
+A change that rewords a principle has a triage obligation of its own, in its view, so the impact of the proposed text is decided before anyone accepts it:
+
+```sh
+openspec-arch triage principles.single-writer --change my-change
+```
+
+The record goes in `openspec/changes/<change>/.arch/triage/`. The consumers it names become suspect in the change, and are reviewed there with `review --change`. When the overlay is accepted, the triage moves to accepted architecture if it was made against the accepted text; otherwise it is dropped, and accepting opens the usual triage. Consumers still owing a review under the accepted triage stay owed either way. A change that doesn't reword the principle shows the accepted triage, once, instead of its own.
+
 ## Instruction files
 
 Agent instruction files and READMEs restate architecture, and they're the most-read copies. Enroll them in `openspec/arch.yaml`:

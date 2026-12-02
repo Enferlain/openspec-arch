@@ -6,8 +6,19 @@
 import { linesOf, unitsOf, type ParsedDocument, type Unit } from "../documents/parse.js";
 import { readArchitecture } from "../documents/index.js";
 import { CURRENT_NORMALIZER, governingFingerprint, isSupportedNormalizer } from "../fingerprints/index.js";
-import { canonicalizer, Fingerprinter, readRecords, reviewPath, serializeReview, type DependencyReview, type ReviewRecord } from "../freshness/index.js";
-import { lineDiff } from "../freshness/review.js";
+import {
+  canonicalizer,
+  computeFreshness,
+  Fingerprinter,
+  readRecords,
+  reviewPath,
+  serializeReview,
+  serializeTriage,
+  triagePath,
+  type DependencyReview,
+  type ReviewRecord,
+} from "../freshness/index.js";
+import { lineDiff, outstandingFor } from "../freshness/review.js";
 import type { FileSource } from "../integrations/git/file-source.js";
 import { RevisionSource } from "../integrations/git/git-sources.js";
 import { loadProject, type Project } from "../model/project.js";
@@ -57,6 +68,8 @@ export interface AcceptPlan {
   discarded: string[];
   /** Removed IDs still cited, allowed because ids.yaml records their removal or rename. */
   stillCited: string[];
+  /** Principle triage: made in the change and carried over, made against other text and dropped, and opened by this acceptance. */
+  triage: { carried: string[]; dropped: string[]; opened: { principle: string; consumers: string[] }[] };
   writes: PlannedWrite[];
   /** What each written file was when planned; `applyWrites` refuses if any changed since. */
   expected: Map<string, string>;
@@ -118,6 +131,7 @@ export async function planAccept(root: string, request: AcceptRequest): Promise<
   if (request.change !== undefined) {
     const interim = await loadProject(root, { source: new PlannedSource(project.source, plan.writes), beads: false });
     plan.writes.push(...carryReviews(project, interim, request.change, plan));
+    plan.writes.push(...carryTriage(project, interim, request.change, plan));
   }
 
   // One write per file: a later one supersedes an earlier one.
@@ -133,6 +147,11 @@ export async function planAccept(root: string, request: AcceptRequest): Promise<
   const removedIds = new Set(plan.documents.flatMap((d) => d.ids.filter((i) => i.kind === "removed").map((i) => i.id)));
   plan.stillCited = [...new Set(introduced.filter((f) => f.type === "removed-reference" && f.ids.every((id) => removedIds.has(id))).flatMap((f) => f.ids))].sort();
   const errors = introduced.filter((f) => !(f.type === "removed-reference" && f.ids.every((id) => removedIds.has(id))));
+  // Principles this acceptance rewords whose consumers will need triage afterwards.
+  const touched = new Set(plan.documents.flatMap((d) => d.ids.filter((i) => i.kind !== "unchanged").map((i) => i.id)));
+  plan.triage.opened = computeFreshness(after)
+    .triage.filter((t) => t.change === undefined && touched.has(t.principle))
+    .map((t) => ({ principle: t.principle, consumers: t.consumers }));
   return errors.length > 0 ? { kind: "invalid", plan, errors } : { kind: "planned", plan };
 }
 
@@ -190,7 +209,7 @@ function planInPlace(project: Project, authority: AuthorityReport, request: Acce
   }
   if (reasons.length > 0) return { reasons };
   const changed = new Set([...byDoc.values()].flatMap((d) => d.ids.map((i) => i.id)));
-  return { documents: [...byDoc.values()], consumers: consumersOf(project, changed), carried: [], discarded: [], stillCited: [], writes, expected: new Map() };
+  return { documents: [...byDoc.values()], consumers: consumersOf(project, changed), carried: [], discarded: [], stillCited: [], triage: { carried: [], dropped: [], opened: [] }, writes, expected: new Map() };
 }
 
 function planPromotion(project: Project, authority: AuthorityReport, request: AcceptRequest, change: string, at: string): AcceptPlan | { reasons: string[] } {
@@ -263,7 +282,7 @@ function planPromotion(project: Project, authority: AuthorityReport, request: Ac
   const existing = new Set([...project.source.list("openspec/.arch").files]);
   const filtered = writes.filter((w) => w.content !== null || existing.has(w.path) || !w.path.startsWith("openspec/.arch/"));
   const touched = new Set(documents.flatMap((d) => d.ids.filter((i) => i.kind === "changed" || i.kind === "removed").map((i) => i.id)));
-  return { change, documents, consumers: consumersOf(project, touched), carried: [], discarded: [], stillCited: [], writes: filtered, expected: new Map() };
+  return { change, documents, consumers: consumersOf(project, touched), carried: [], discarded: [], stillCited: [], triage: { carried: [], dropped: [], opened: [] }, writes: filtered, expected: new Map() };
 }
 
 /**
@@ -281,6 +300,34 @@ function carryReviews(project: Project, after: Project, change: string, plan: Ac
   plan.carried.push(...result.carried);
   plan.discarded.push(...result.discarded);
   return result.writes;
+}
+
+/**
+ * A triage made in the change of a principle being promoted moves to the
+ * accepted triage when it was made against the promoted text; otherwise it is
+ * dropped, and accepting opens the usual triage. Consumers still owing a
+ * review under the accepted triage stay owed: a triage never clears another's
+ * obligation.
+ */
+function carryTriage(project: Project, after: Project, change: string, plan: AcceptPlan): PlannedWrite[] {
+  const records = readRecords(project.source, [change]).triage.get(change);
+  if (records === undefined || records.size === 0) return [];
+  const concerned = new Set(plan.documents.flatMap((d) => d.ids.map((i) => i.id)));
+  const accepted = new Fingerprinter(after, after.views.get());
+  const before = computeFreshness(project);
+  const writes: PlannedWrite[] = [];
+  for (const t of [...records.values()].sort((a, b) => (a.principle < b.principle ? -1 : 1))) {
+    if (!concerned.has(t.principle)) continue;
+    writes.push({ path: triagePath(t.principle, change), content: null });
+    if (!isSupportedNormalizer(t.normalizer) || accepted.dependency(t.principle, t.normalizer)?.fingerprint !== t.fingerprint) {
+      plan.triage.dropped.push(t.principle);
+      continue;
+    }
+    const outstanding = [...new Set([...t.outstanding, ...outstandingFor(before, t.principle)])].filter((c) => !t.affected.includes(c)).sort();
+    writes.push({ path: triagePath(t.principle), content: serializeTriage({ ...t, outstanding }) });
+    plan.triage.carried.push(t.principle);
+  }
+  return writes;
 }
 
 export interface Promotion {

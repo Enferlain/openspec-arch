@@ -70,7 +70,8 @@ export function reviewPath(consumer: string, change?: string): string {
   return consumer.startsWith("file:") ? `${base}/files/${consumer.slice(5)}.yaml` : `${base}/${consumer}.yaml`;
 }
 
-export const triagePath = (principle: string): string => `${recordsDir()}/triage/${principle}.yaml`;
+/** Triage of a principle: in accepted architecture, or in one change's view of a principle it rewords. */
+export const triagePath = (principle: string, change?: string): string => `${recordsDir(change)}/triage/${principle}.yaml`;
 
 // ---------------------------------------------------------------------------
 // Serialization: fixed key order, dependencies sorted, `version` first.
@@ -243,7 +244,8 @@ export function parseTriage(path: string, text: string): { record?: TriageRecord
 export interface RecordSet {
   /** By records directory key (`""` for accepted, else change name), then consumer. */
   reviews: Map<string, Map<string, ReviewRecord>>;
-  triage: Map<string, TriageRecord>;
+  /** Triage records the same way: by records directory key, then principle. */
+  triage: Map<string, Map<string, TriageRecord>>;
   /**
    * The state (see `fileState`) of each record file as read: a write based on
    * what was read is refused if the file changed since.
@@ -279,14 +281,23 @@ export function readRecords(source: FileSource, changes: string[]): RecordSet {
       records.set(parsed.record.consumer, parsed.record);
     }
     set.reviews.set(change ?? "", records);
-  }
-  const triage = source.list(`${recordsDir()}/triage`);
-  for (const path of triage.files.filter((p) => p.endsWith(".yaml"))) {
-    const text = read(path);
-    if (text === undefined) continue;
-    const parsed = parseTriage(path, text);
-    set.diagnostics.push(...parsed.diagnostics);
-    if (parsed.record !== undefined) set.triage.set(parsed.record.principle, parsed.record);
+
+    const triage = new Map<string, TriageRecord>();
+    const triageListed = source.list(`${recordsDir(change)}/triage`);
+    for (const f of triageListed.failures) set.diagnostics.push(diagnostic("unreadable", "error", `could not list '${f.path}': ${f.message}`, f.path));
+    for (const path of triageListed.files.filter((p) => p.endsWith(".yaml"))) {
+      const text = read(path);
+      if (text === undefined) continue;
+      const parsed = parseTriage(path, text);
+      set.diagnostics.push(...parsed.diagnostics);
+      if (parsed.record === undefined) continue;
+      if (triagePath(parsed.record.principle, change) !== path) {
+        set.diagnostics.push(diagnostic("misplaced-record", "error", `the triage of '${parsed.record.principle}' belongs at '${triagePath(parsed.record.principle, change)}'`, path));
+        continue;
+      }
+      triage.set(parsed.record.principle, parsed.record);
+    }
+    set.triage.set(change ?? "", triage);
   }
   return set;
 }

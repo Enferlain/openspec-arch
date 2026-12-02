@@ -4,7 +4,7 @@
  * surfaced, archive gate).
  */
 import { unitsOf, type ParsedDocument } from "../documents/parse.js";
-import { canonicalizer, readRecords, reviewPath, serializeReview, writeRecord, type Reviewer, type ReviewRecord } from "../freshness/index.js";
+import { canonicalizer, readRecords, reviewPath, serializeReview, triagePath, writeRecord, type Reviewer, type ReviewRecord } from "../freshness/index.js";
 import type { Project } from "../model/project.js";
 import { resolveId } from "../references/index.js";
 import { computeAuthority, hasGoverning, type AuthorityReport } from "./index.js";
@@ -110,6 +110,12 @@ export function planWithdraw(project: Project, change: string, ids: string[]): {
     if (remaining.dependencies.size !== record.dependencies.size) {
       writes.push({ path: reviewPath(record.consumer, change), content: remaining.dependencies.size === 0 ? null : serializeReview(remaining) });
     }
+  }
+  // A triage made in the change of a principle it no longer proposes to reword goes too.
+  for (const t of readRecords(project.source, [change]).triage.get(change)?.values() ?? []) {
+    if (!concerned.has(canonical.id(t.principle))) continue;
+    writes.push({ path: triagePath(t.principle, change), content: null });
+    dropped.push(`triage of ${t.principle}`);
   }
   return { kind: "planned", documents: documents.map((d) => d.path), writes, dropped };
 }

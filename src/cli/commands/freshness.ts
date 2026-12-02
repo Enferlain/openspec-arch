@@ -2,7 +2,7 @@ import { parseArgs } from "node:util";
 import { computeAuthority } from "../../authority/index.js";
 import { unseenEditorial } from "../../authority/editorial.js";
 import { computeFreshness, lockRecord, OUTCOMES, reviewPath, triagePath, type Outcome } from "../../freshness/index.js";
-import { detectReviewer, presentReview, presentTriage, recordReview, recordTriage, type RecordResult } from "../../freshness/review.js";
+import { detectReviewer, noObligation, presentReview, presentTriage, recordReview, recordTriage, type RecordResult } from "../../freshness/review.js";
 import { findProjectRoot, loadProject, type Project } from "../../model/project.js";
 import { ExitCode } from "../exit-codes.js";
 import { emit } from "../output.js";
@@ -172,7 +172,7 @@ export const reviewCommand: Command = {
 };
 
 const TRIAGE_USAGE =
-  "openspec-arch triage <principle> [--json]\n       openspec-arch triage <principle> (--affected <id,id,…> | --none) --reason <text> --expect <token>";
+  "openspec-arch triage <principle> [--change <change>] [--json]\n       openspec-arch triage <principle> [--change <change>] (--affected <id,id,…> | --none) --reason <text> --expect <token>";
 
 /** `openspec-arch triage` (spec: architecture-freshness, principle changes create one triage obligation). */
 export const triageCommand: Command = {
@@ -185,7 +185,14 @@ export const triageCommand: Command = {
       parsed = parseArgs({
         args,
         allowPositionals: true,
-        options: { json: { type: "boolean" }, affected: { type: "string", multiple: true }, none: { type: "boolean" }, reason: { type: "string" }, expect: { type: "string" } },
+        options: {
+          json: { type: "boolean" },
+          change: { type: "string" },
+          affected: { type: "string", multiple: true },
+          none: { type: "boolean" },
+          reason: { type: "string" },
+          expect: { type: "string" },
+        },
       });
     } catch (error) {
       io.stderr.write(`openspec-arch triage: ${error instanceof Error ? error.message : String(error)}\nUsage: ${TRIAGE_USAGE}\n`);
@@ -202,7 +209,13 @@ export const triageCommand: Command = {
       io.stderr.write("openspec-arch triage: recording needs exactly one of --affected/--none, plus --reason and --expect\n");
       return ExitCode.Usage;
     }
-    const again = `openspec-arch triage ${shellArg(principle)}`;
+    const change = values.change;
+    const again = `openspec-arch triage ${shellArg(principle)}${change === undefined ? "" : ` --change ${shellArg(change)}`}`;
+    const noChange = (project: Project): boolean => {
+      if (change === undefined || isActiveChange(project, change)) return false;
+      io.stderr.write(`openspec-arch triage: '${change}' is not an active change with architecture overlays or spec deltas\n`);
+      return true;
+    };
     if (recording) {
       // Commas separate consumers, except inside a `file:` path; --affected can also be repeated.
       const affected =
@@ -213,9 +226,12 @@ export const triageCommand: Command = {
         io.stderr.write("openspec-arch triage: --affected names no consumer; use --none to record that none is affected\n");
         return ExitCode.Usage;
       }
-      const result = await recordLocked(io, "triage", triagePath(principle), (project) =>
-        recordTriage(project, {
+      const result = await recordLocked(io, "triage", triagePath(principle, change), (project) =>
+        noChange(project)
+          ? ExitCode.Usage
+          : recordTriage(project, {
           principle,
+          ...(change === undefined ? {} : { change }),
           affected,
           reason: values.reason!,
           reviewer: detectReviewer(io.env, project.root, io.interactive === true),
@@ -227,12 +243,15 @@ export const triageCommand: Command = {
     }
     const project = await open(io, "triage");
     if (project === undefined) return ExitCode.Usage;
-    const presented = presentTriage(project, computeFreshness(project), principle);
+    if (noChange(project)) return ExitCode.Usage;
+    const presented = presentTriage(project, computeFreshness(project), principle, change);
     const lines =
       presented.obligation === undefined
-        ? [`'${principle}' has no open triage obligation.`]
+        ? [`${noObligation(principle, change, presented.elsewhere)}.`]
         : [
-            `Principle ${principle} changed since ${presented.obligation.consumers.length} of its consumers were reviewed.`,
+            change === undefined
+              ? `Principle ${principle} changed since ${presented.obligation.consumers.length} of its consumers were reviewed.`
+              : `Change ${change} rewords principle ${principle}; ${presented.obligation.consumers.length} of its consumers were reviewed against other text. Triage here which of them the proposed text affects: they become suspect in the change, and the triage is carried over when the change is accepted.`,
             "",
             "Current text:",
             ...indent(presented.current ?? "(not found)", "  "),
@@ -296,7 +315,10 @@ export const statusCommand: Command = {
     );
     section(
       "Principle triage",
-      report.triage.map((t) => `${t.principle}: ${t.consumers.length} consumers reviewed against older text → openspec-arch triage ${t.principle}`),
+      report.triage.map(
+        (t) =>
+          `${t.principle}${where(t)}: ${t.consumers.length} consumers reviewed against ${t.change === undefined ? "older" : "other"} text → openspec-arch triage ${t.principle}${t.change === undefined ? "" : ` --change ${t.change}`}`,
+      ),
     );
     section(
       "Suspect",

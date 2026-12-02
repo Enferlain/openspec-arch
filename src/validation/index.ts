@@ -178,11 +178,16 @@ function freshnessDiagnostics(project: Project): Diagnostic[] {
     );
   }
   for (const t of report.triage) {
-    const unit = project.views.get().set.units.get(t.principle);
+    const unit = project.views.get(t.change).set.units.get(t.principle);
+    const message =
+      t.change === undefined
+        ? `principle '${t.principle}' changed since its consumers were reviewed; triage which of them it affects`
+        : `in change '${t.change}': the change rewords principle '${t.principle}'; triage which of its consumers the proposed text affects (openspec-arch triage ${t.principle} --change ${t.change})`;
     result.push(
-      diagnostic("principle-triage", "warning", `principle '${t.principle}' changed since its consumers were reviewed; triage which of them it affects`, unit?.path ?? "openspec/architecture", {
+      diagnostic("principle-triage", "warning", message, unit?.path ?? "openspec/architecture", {
         line: unit?.heading?.line,
         ids: [t.principle],
+        key: t.change === undefined ? "accepted" : `change:${t.change}`,
       }),
     );
   }

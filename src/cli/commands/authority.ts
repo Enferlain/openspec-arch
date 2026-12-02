@@ -74,6 +74,9 @@ function renderPlan(plan: AcceptPlan, decision: string, approver: string): strin
   lines.push(`Consumers that will need review (${plan.consumers.length}):`, ...plan.consumers.map((c) => `  ${c.consumer} → ${c.dependency}`));
   if (plan.carried.length > 0) lines.push("", `Reviews carried over from the change (${plan.carried.length}):`, ...plan.carried.map((c) => `  ${c}`));
   if (plan.discarded.length > 0) lines.push("", `Reviews in the change dropped, made against other text (${plan.discarded.length}):`, ...plan.discarded.map((c) => `  ${c}`));
+  if (plan.triage.carried.length > 0) lines.push("", `Principle triage made in the change, carried over: ${plan.triage.carried.join(", ")}`);
+  if (plan.triage.dropped.length > 0) lines.push("", `Principle triage made in the change against other text, dropped: ${plan.triage.dropped.join(", ")}`);
+  for (const t of plan.triage.opened) lines.push("", `Opens a triage of principle ${t.principle}: ${t.consumers.length} consumers reviewed against older text (openspec-arch triage ${t.principle})`);
   if (plan.stillCited.length > 0) lines.push("", `Removed but still cited, as ids.yaml records (validate reports the citations): ${plan.stillCited.join(", ")}`);
   return lines;
 }
@@ -272,7 +275,7 @@ export const withdrawCommand: Command = {
       return ExitCode.Findings;
     }
     if (!apply(io, "withdraw", root, plan.writes, snapshot.expected(plan.writes))) return ExitCode.Findings;
-    emit(io.stdout, { data: plan, text: `Withdrew ${plan.documents.join(", ")}${plan.dropped.length === 0 ? "" : `, and ${plan.dropped.length} review entries about them`}.` }, parsed.values["json"] === true);
+    emit(io.stdout, { data: plan, text: `Withdrew ${plan.documents.join(", ")}${plan.dropped.length === 0 ? "" : `, and the change's records about them: ${plan.dropped.join("; ")}`}.` }, parsed.values["json"] === true);
     return ExitCode.Ok;
   },
 };
