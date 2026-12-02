@@ -8,11 +8,11 @@
 
 ## 2. Document model
 
-- [ ] 2.1 Implement frontmatter and mdast parsing with source positions (D2), and architecture-location discovery for `openspec/architecture/` and change overlay directories; verify tests for the architecture-location scenarios
-- [ ] 2.2 Implement document and section IDs, ID-comment parsing with `requires`, ID syntax and duplicate detection, `status:` warning; verify tests for each architecture-documents identity scenario
-- [ ] 2.3 Implement section tree, parentage by containment, prefix-mismatch warning and `What holds` governing slices; verify tests for parentage and governing-slice scenarios, including nested headings
-- [ ] 2.4 Implement the `ids.yaml` registry (renamed with chain collapse, removed, legacy) with cycle errors; verify tests for rename-chain and alias-cycle scenarios
-- [ ] 2.5 Document the document format (frontmatter, ID comments, `What holds`, `ids.yaml`) in `docs/documents.md`; verify every example in it parses in a test
+- [x] 2.1 Implement frontmatter and mdast parsing with source positions (D2), and architecture-location discovery for `openspec/architecture/` and change overlay directories; verify tests for the architecture-location scenarios
+- [x] 2.2 Implement document and section IDs, ID-comment parsing with `requires`, ID syntax and duplicate detection, `status:` warning; verify tests for each architecture-documents identity scenario
+- [x] 2.3 Implement section tree, parentage by containment, prefix-mismatch warning and `What holds` governing slices; verify tests for parentage and governing-slice scenarios, including nested headings
+- [x] 2.4 Implement the `ids.yaml` registry (renamed with chain collapse, removed, legacy) with cycle errors; verify tests for rename-chain and alias-cycle scenarios
+- [x] 2.5 Document the document format (frontmatter, ID comments, `What holds`, `ids.yaml`) in `docs/documents.md`; verify every example in it parses in a test
 
 ## 3. References
 
