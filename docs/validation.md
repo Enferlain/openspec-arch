@@ -13,8 +13,11 @@
 | `references` | Citations of unknown or removed IDs; unresolved spec references; a requirement the citing change removes | Citations of renamed IDs; redundant `requires`; spec references pending in an active change. Advisory: `requires` the text never cites |
 | `spec-deltas` | Deltas that can't apply (e.g. MODIFIED under an old name, RENAMED onto an existing requirement); duplicate requirement names; slug collisions | An ADDED requirement whose synchronized version differs (`delta-out-of-sync`); a reference several changes provide differently (`ambiguous-spec-reference`) |
 | `sizes` | | Governing text over `limits.governingTokens`. Advisory: IDs with more governing consumers than `limits.fanOut` |
+| `freshness` | Malformed or misplaced review records | Suspect and escalated reviews, reviews under an unsupported normalizer, principles awaiting triage, dependency cycles. Advisory: deferred reviews, consumers never reviewed |
 
-Acceptance and freshness checks are added by later versions. A report lists the checks it actually ran in `checks`, so a passing report never implies a check that didn't run.
+`blocking` in `openspec/arch.yaml` lists finding types to report as errors instead, so a team can make, say, `suspect-relationship` fail the commit gate. See [freshness](freshness.md).
+
+Acceptance checks are added by a later version. A report lists the checks it actually ran in `checks`, so a passing report never implies a check that didn't run.
 
 Anything that couldn't be read is an `unreadable` error: its content wasn't checked, so it's treated neither as absent nor as valid. While any architecture or spec file is unreadable, a citation that doesn't resolve is reported as `unverifiable-reference` (a warning), not as unresolved, since the unreadable file may declare it. Symbolic links are not followed, and are reported.
 
@@ -76,7 +79,7 @@ error    unresolved-reference  openspec/architecture/runstate.md:12
 
 1 error, 0 warnings, 0 advisories.
 Checked: 1 accepted and 0 proposed architecture documents, 2 IDs, 1 citation, 0 source/test files, 0 spec capabilities, beads not checked (bead reading disabled).
-Checks: config, identities, governing-structure, registry, references, spec-deltas, sizes.
+Checks: config, identities, governing-structure, registry, references, spec-deltas, sizes, freshness.
 ```
 
 and `--json` gives:
@@ -85,7 +88,7 @@ and `--json` gives:
 {
   "version": 1,
   "snapshot": { "kind": "working-tree" },
-  "checks": ["config", "identities", "governing-structure", "registry", "references", "spec-deltas", "sizes"],
+  "checks": ["config", "identities", "governing-structure", "registry", "references", "spec-deltas", "sizes", "freshness"],
   "scope": { "kind": "all" },
   "findings": [
     {

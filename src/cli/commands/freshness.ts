@@ -1,0 +1,242 @@
+import { parseArgs } from "node:util";
+import { computeFreshness, OUTCOMES, type Outcome } from "../../freshness/index.js";
+import { detectReviewer, presentReview, presentTriage, recordReview, recordTriage, type RecordResult } from "../../freshness/review.js";
+import { findProjectRoot, loadProject, type Project } from "../../model/project.js";
+import { ExitCode } from "../exit-codes.js";
+import { emit } from "../output.js";
+import type { Command, Io } from "../types.js";
+
+async function open(io: Io, name: string): Promise<Project | undefined> {
+  const root = findProjectRoot(io.cwd);
+  if (root === undefined) {
+    io.stderr.write(`openspec-arch ${name}: no OpenSpec project (openspec/ directory) found here or above\n`);
+    return undefined;
+  }
+  // Freshness needs no bead data except to list related beads; read them when available.
+  return loadProject(root, { env: io.env });
+}
+
+const indent = (text: string, by = "      "): string[] => text.split("\n").map((l) => `${by}${l}`);
+
+function reportResult(io: Io, result: RecordResult, again: string, json: boolean): ExitCode {
+  if (result.kind === "recorded") {
+    emit(io.stdout, { data: result, text: `Recorded ${result.dependencies.length === 0 ? "triage" : result.dependencies.join(", ")} in ${result.path}.` }, json);
+    return ExitCode.Ok;
+  }
+  if (result.kind === "stale") {
+    io.stderr.write(`Refused: something changed since the review was presented (a fingerprint or the record file). Run '${again}' again and review the current state.\n`);
+    return ExitCode.Findings;
+  }
+  io.stderr.write(`Refused: ${result.reason}\n`);
+  return ExitCode.Findings;
+}
+
+const REVIEW_USAGE =
+  "openspec-arch review <consumer> [--change <c>] [--json]\n       openspec-arch review <consumer> [--change <c>] --outcome <revised|unchanged|deferred|escalated> --reason <text> --expect <token> [--dependency <id>]... [--obligation <bead>]";
+
+/** `openspec-arch review` (spec: architecture-freshness, review operation). */
+export const reviewCommand: Command = {
+  name: "review",
+  summary: "Show or record reviews of a consumer's governing dependencies",
+  usage: REVIEW_USAGE,
+  async run(args, io) {
+    let parsed;
+    try {
+      parsed = parseArgs({
+        args,
+        allowPositionals: true,
+        options: {
+          json: { type: "boolean" },
+          change: { type: "string" },
+          outcome: { type: "string" },
+          reason: { type: "string" },
+          expect: { type: "string" },
+          dependency: { type: "string", multiple: true },
+          obligation: { type: "string" },
+        },
+      });
+    } catch (error) {
+      io.stderr.write(`openspec-arch review: ${error instanceof Error ? error.message : String(error)}\nUsage: ${REVIEW_USAGE}\n`);
+      return ExitCode.Usage;
+    }
+    const { values, positionals } = parsed;
+    const consumer = positionals[0];
+    if (consumer === undefined || positionals.length > 1) {
+      io.stderr.write(`Usage: ${REVIEW_USAGE}\n`);
+      return ExitCode.Usage;
+    }
+    const recording = values.outcome !== undefined || values.reason !== undefined || values.expect !== undefined;
+    if (recording && (values.outcome === undefined || values.reason === undefined || values.expect === undefined)) {
+      io.stderr.write("openspec-arch review: recording needs --outcome, --reason and --expect (from the presented review)\n");
+      return ExitCode.Usage;
+    }
+    if (values.outcome !== undefined && !OUTCOMES.includes(values.outcome as Outcome)) {
+      io.stderr.write(`openspec-arch review: --outcome must be one of ${OUTCOMES.join(", ")}\n`);
+      return ExitCode.Usage;
+    }
+    const project = await open(io, "review");
+    if (project === undefined) return ExitCode.Usage;
+    const change = values.change;
+    if (change !== undefined && !project.architecture.overlays.has(change)) {
+      io.stderr.write(`openspec-arch review: change '${change}' has no architecture overlays\n`);
+      return ExitCode.Usage;
+    }
+    const again = `openspec-arch review ${consumer}${change === undefined ? "" : ` --change ${change}`}`;
+
+    if (recording) {
+      const result = recordReview(project, {
+        consumer,
+        ...(change === undefined ? {} : { change }),
+        dependencies: values.dependency ?? [],
+        outcome: values.outcome as Outcome,
+        reason: values.reason!,
+        ...(values.obligation === undefined ? {} : { obligation: values.obligation }),
+        reviewer: detectReviewer(io.env, project.root, process.stdin.isTTY === true),
+        expect: values.expect!,
+      });
+      return reportResult(io, result, again, values.json === true);
+    }
+
+    const presented = presentReview(project, computeFreshness(project), consumer, change);
+    if (presented.items.length === 0) {
+      io.stderr.write(`openspec-arch review: '${consumer}' has no governing dependencies${change === undefined ? "" : ` in change '${change}'`}\n`);
+      return ExitCode.Findings;
+    }
+    const lines = [`Review of ${consumer}${change === undefined ? "" : ` (proposed in ${change})`}. Record: ${presented.recordPath}`, ""];
+    for (const item of presented.items) {
+      const why = item.status === "suspect" ? ` (${[item.dependencyChanged === true ? "dependency changed" : "", item.consumerChanged === true ? "consumer changed" : ""].filter((x) => x !== "").join(", ")})` : "";
+      const extra = item.status === "deferred" ? ` (deferred to ${item.record?.obligation})` : item.principle ? " (principle)" : "";
+      lines.push(`${item.status.padEnd(11)} ${item.dependency}${why}${extra}`);
+      lines.push(`      cited at ${item.locations.map((l) => `${l.path}:${l.line}`).join(", ")}`);
+      if (item.diff !== undefined) lines.push("      reviewed text → current text:", ...indent(item.diff.join("\n"), "        "));
+      else if (item.status !== "current" && item.current !== undefined) {
+        if (item.status === "suspect" && item.dependencyChanged === true) lines.push("      the reviewed text is not available (the review was made on uncommitted text); current text:");
+        else lines.push("      current text:");
+        lines.push(...indent(item.current, "        "));
+      }
+      if (item.record !== undefined) lines.push(`      last review: ${item.record.outcome} by ${item.record.reviewer.kind === "human" ? item.record.reviewer.name : `agent (${item.record.reviewer.harness})`} at ${item.record.at}: ${item.record.reason}`);
+      if (item.beads.length > 0) lines.push(`      beads: ${item.beads.join(", ")}`);
+    }
+    lines.push(
+      "",
+      `To record: ${again} --outcome <revised|unchanged|deferred|escalated> --reason "<why>" --expect ${presented.token}`,
+      "Without --dependency, every open relationship above is recorded. Editing a document never counts as reviewing it.",
+    );
+    emit(io.stdout, { data: presented, text: lines.join("\n") }, values.json === true);
+    return ExitCode.Ok;
+  },
+};
+
+const TRIAGE_USAGE =
+  "openspec-arch triage <principle> [--json]\n       openspec-arch triage <principle> (--affected <id,id,…> | --none) --reason <text> --expect <token>";
+
+/** `openspec-arch triage` (spec: architecture-freshness, principle changes create one triage obligation). */
+export const triageCommand: Command = {
+  name: "triage",
+  summary: "Show or record which consumers a changed principle affects",
+  usage: TRIAGE_USAGE,
+  async run(args, io) {
+    let parsed;
+    try {
+      parsed = parseArgs({
+        args,
+        allowPositionals: true,
+        options: { json: { type: "boolean" }, affected: { type: "string" }, none: { type: "boolean" }, reason: { type: "string" }, expect: { type: "string" } },
+      });
+    } catch (error) {
+      io.stderr.write(`openspec-arch triage: ${error instanceof Error ? error.message : String(error)}\nUsage: ${TRIAGE_USAGE}\n`);
+      return ExitCode.Usage;
+    }
+    const { values, positionals } = parsed;
+    const principle = positionals[0];
+    if (principle === undefined || positionals.length > 1) {
+      io.stderr.write(`Usage: ${TRIAGE_USAGE}\n`);
+      return ExitCode.Usage;
+    }
+    const recording = values.affected !== undefined || values.none === true || values.reason !== undefined || values.expect !== undefined;
+    if (recording && ((values.affected === undefined) === (values.none !== true) || values.reason === undefined || values.expect === undefined)) {
+      io.stderr.write("openspec-arch triage: recording needs exactly one of --affected/--none, plus --reason and --expect\n");
+      return ExitCode.Usage;
+    }
+    const project = await open(io, "triage");
+    if (project === undefined) return ExitCode.Usage;
+    const again = `openspec-arch triage ${principle}`;
+    if (recording) {
+      const affected = values.none === true ? [] : values.affected!.split(",").map((s) => s.trim()).filter((s) => s !== "");
+      const result = recordTriage(project, {
+        principle,
+        affected,
+        reason: values.reason!,
+        reviewer: detectReviewer(io.env, project.root, process.stdin.isTTY === true),
+        expect: values.expect!,
+      });
+      return reportResult(io, result, again, values.json === true);
+    }
+    const presented = presentTriage(project, computeFreshness(project), principle);
+    const lines =
+      presented.obligation === undefined
+        ? [`'${principle}' has no open triage obligation.`]
+        : [
+            `Principle ${principle} changed since ${presented.obligation.consumers.length} of its consumers were reviewed.`,
+            "",
+            "Current text:",
+            ...indent(presented.current ?? "(not found)", "  "),
+            "",
+            `Consumers (${presented.consumers.length}):`,
+            ...presented.consumers.map((c) => `  ${c}${presented.obligation!.consumers.includes(c) ? "  (reviewed against older text)" : ""}`),
+            "",
+            `To record: ${again} --affected <consumer,…> --reason "<why>" --expect ${presented.token}`,
+            `       or: ${again} --none --reason "<why>" --expect ${presented.token}`,
+            "Only the consumers named as affected become suspect.",
+          ];
+    emit(io.stdout, { data: presented, text: lines.join("\n") }, values.json === true);
+    return ExitCode.Ok;
+  },
+};
+
+/** `openspec-arch status`: open review obligations at a glance. */
+export const statusCommand: Command = {
+  name: "status",
+  summary: "Show open review and triage obligations",
+  usage: "openspec-arch status [--all] [--json]",
+  async run(args, io) {
+    const json = args.includes("--json");
+    const all = args.includes("--all");
+    const unknown = args.filter((a) => a !== "--json" && a !== "--all");
+    if (unknown.length > 0) {
+      io.stderr.write(`Usage: ${this.usage}\n`);
+      return ExitCode.Usage;
+    }
+    const project = await open(io, "status");
+    if (project === undefined) return ExitCode.Usage;
+    const report = computeFreshness(project);
+    const where = (r: { change?: string }): string => (r.change === undefined ? "" : ` [in change ${r.change}]`);
+    const pick = (status: string) => report.relationships.filter((r) => r.status === status);
+    const lines: string[] = [];
+    const section = (title: string, items: string[]): void => {
+      lines.push(`${title} (${items.length})`);
+      lines.push(...items.map((i) => `  ${i}`));
+    };
+    section(
+      "Principle triage",
+      report.triage.map((t) => `${t.principle}: ${t.consumers.length} consumers reviewed against older text → openspec-arch triage ${t.principle}`),
+    );
+    section(
+      "Suspect",
+      pick("suspect").map(
+        (r) => `${r.consumer} → ${r.dependency}${where(r)} (${[r.dependencyChanged === true ? "dependency changed" : "", r.consumerChanged === true ? "consumer changed" : ""].filter((x) => x !== "").join(", ")})`,
+      ),
+    );
+    section("Escalated", pick("escalated").map((r) => `${r.consumer} → ${r.dependency}${where(r)}: ${r.record?.reason ?? ""}`));
+    section("Deferred", pick("deferred").map((r) => `${r.consumer} → ${r.dependency}${where(r)} (bead ${r.record?.obligation ?? "?"})`));
+    section("Unverifiable", pick("unverifiable").map((r) => `${r.consumer} → ${r.dependency}${where(r)} (normalizer ${r.record?.normalizer})`));
+    section("Indirect impact", report.indirect.map((i) => `${i.path.join(" → ")}${where(i)}`));
+    const unreviewed = pick("unreviewed");
+    const consumers = new Set(unreviewed.map((r) => r.consumer));
+    lines.push(`Unreviewed: ${unreviewed.length} relationships in ${consumers.size} consumers${all || unreviewed.length === 0 ? "" : " (--all lists them)"}`);
+    if (all) lines.push(...unreviewed.map((r) => `  ${r.consumer} → ${r.dependency}${where(r)}`));
+    if (report.cycles.length > 0) section("Dependency cycles", report.cycles.map((c) => [...c, c[0]].join(" → ")));
+    emit(io.stdout, { data: { relationships: report.relationships, triage: report.triage, indirect: report.indirect, cycles: report.cycles }, text: lines.join("\n") }, json);
+    return ExitCode.Ok;
+  },
+};

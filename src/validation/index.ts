@@ -7,6 +7,7 @@ import { diagnostic, type Diagnostic, type Severity } from "../diagnostics.js";
 import { linesOf, unitsOf } from "../documents/parse.js";
 import { ancestorsOf } from "../documents/tree.js";
 import type { Project } from "../model/project.js";
+import { computeFreshness } from "../freshness/index.js";
 import { isGoverning } from "../references/index.js";
 
 export const FINDINGS_FORMAT_VERSION = 1;
@@ -63,7 +64,7 @@ export interface ValidationReport {
   coverage: Coverage;
 }
 
-export const CHECKS = ["config", "identities", "governing-structure", "registry", "references", "spec-deltas", "sizes"] as const;
+export const CHECKS = ["config", "identities", "governing-structure", "registry", "references", "spec-deltas", "sizes", "freshness"] as const;
 
 /** What to do about each kind of finding. */
 const ACTIONS: Record<string, string> = {
@@ -107,12 +108,61 @@ const ACTIONS: Record<string, string> = {
   "unknown-config-key": "Remove or correct the key in openspec/arch.yaml.",
   "oversized-governing": "Split the unit, or move explanation out of 'What holds'.",
   "high-fan-out": "Check whether the ID belongs in principles, or whether consumers should cite something narrower.",
+  "suspect-relationship": "Run `openspec-arch review <consumer>` and record the outcome.",
+  "escalated-review": "Resolve the architectural conflict, then review again.",
+  "deferred-review": "Nothing to do now; the bead carries the work.",
+  "unverifiable-review": "Run `openspec-arch review <consumer>` to record it under the current normalizer.",
+  "unreviewed-relationships": "Run `openspec-arch review <consumer>` to record a baseline review.",
+  "principle-triage": "Run `openspec-arch triage <principle>` and name the consumers it affects.",
+  "dependency-cycle": "Break the cycle: a consumer should not, through its dependencies, depend on itself.",
+  "malformed-record": "Fix the record file, or record the review again.",
+  "misplaced-record": "Move the record to the path given.",
 };
 
 const actionFor = (code: string): string => ACTIONS[code] ?? "See the message.";
 
 /** Rough size in tokens, as budgets measure it (design: characters ÷ 4). */
 export const estimateTokens = (text: string): number => Math.ceil(text.length / 4);
+
+/** Review obligations as findings (spec: architecture-validation, warnings and advisories). */
+function freshnessDiagnostics(project: Project): Diagnostic[] {
+  const report = computeFreshness(project);
+  const result: Diagnostic[] = [...report.diagnostics];
+  const label = (r: { change?: string }): string => (r.change === undefined ? "" : `in change '${r.change}': `);
+  const unreviewed = new Map<string, { path: string; line: number; deps: string[]; change?: string }>();
+  for (const r of report.relationships) {
+    const at = r.locations[0]!;
+    if (r.status === "suspect") {
+      const side = [r.dependencyChanged === true ? `'${r.dependency}' changed` : "", r.consumerChanged === true ? `'${r.consumer}' changed` : ""].filter((x) => x !== "").join(" and ");
+      result.push(diagnostic("suspect-relationship", "warning", `${label(r)}'${r.consumer}' depends on '${r.dependency}', and ${side} since it was reviewed`, at.path, { line: at.line, ids: [r.consumer, r.dependency] }));
+    } else if (r.status === "escalated") {
+      result.push(diagnostic("escalated-review", "warning", `${label(r)}the review of '${r.consumer}' → '${r.dependency}' was escalated: ${r.record?.reason ?? ""}`, at.path, { line: at.line, ids: [r.consumer, r.dependency] }));
+    } else if (r.status === "deferred") {
+      result.push(diagnostic("deferred-review", "advisory", `${label(r)}the review of '${r.consumer}' → '${r.dependency}' is deferred to bead '${r.record?.obligation ?? "?"}'`, at.path, { line: at.line, ids: [r.consumer, r.dependency] }));
+    } else if (r.status === "unverifiable") {
+      result.push(diagnostic("unverifiable-review", "warning", `${label(r)}the review of '${r.consumer}' → '${r.dependency}' used normalizer ${r.record?.normalizer}, which this version cannot run; review it again`, at.path, { line: at.line, ids: [r.consumer, r.dependency] }));
+    } else if (r.status === "unreviewed") {
+      const key = `${r.change ?? ""}\0${r.consumer}`;
+      const entry = unreviewed.get(key) ?? { path: at.path, line: at.line, deps: [], ...(r.change === undefined ? {} : { change: r.change }) };
+      entry.deps.push(r.dependency);
+      unreviewed.set(key, entry);
+    }
+  }
+  for (const [key, u] of unreviewed) {
+    const consumer = key.split("\0")[1]!;
+    result.push(diagnostic("unreviewed-relationships", "advisory", `${label(u)}'${consumer}' has never been reviewed against ${u.deps.map((d) => `'${d}'`).join(", ")}`, u.path, { line: u.line, ids: [consumer] }));
+  }
+  for (const t of report.triage) {
+    const unit = project.views.get().set.units.get(t.principle);
+    result.push(
+      diagnostic("principle-triage", "warning", `principle '${t.principle}' changed since its consumers were reviewed; triage which of them it affects`, unit?.path ?? "openspec/architecture", {
+        line: unit?.heading?.line,
+        ids: [t.principle],
+      }),
+    );
+  }
+  return result;
+}
 
 /** Size and fan-out checks (spec: architecture-validation, warnings and advisories). */
 function sizeDiagnostics(project: Project): Diagnostic[] {
@@ -272,7 +322,10 @@ export interface ValidateOptions {
 /** Validate a loaded project. The whole project is always checked; a scope only filters what is reported. */
 export function validateProject(project: Project, options: ValidateOptions): ValidationReport {
   const revision = describeSnapshot(options.snapshot);
-  let findings = toFindings([...project.diagnostics, ...sizeDiagnostics(project)], revision);
+  // Finding types the project configured as blocking are errors (spec: architecture-validation, errors).
+  const blocking = new Set(project.config.blocking);
+  const all = [...project.diagnostics, ...sizeDiagnostics(project), ...freshnessDiagnostics(project)].map((d) => (blocking.has(d.code) ? { ...d, severity: "error" as const } : d));
+  let findings = toFindings(all, revision);
   if (options.scope !== undefined) {
     const { scope } = options.scope;
     findings = findings.filter((f) => inScope(f, scope));

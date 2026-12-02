@@ -39,12 +39,12 @@
 
 ## 6. Freshness
 
-- [ ] 6.1 Implement review records (paths, schema, deterministic serializer) and computed suspicion with per-relationship fingerprints; verify tests for the dependencies-reviewed-at-different-times, detail-only and re-recording scenarios
-- [ ] 6.2 Implement `review <id>` presenting diffs, paths, specs and beads, recording outcomes, with stale-write protection; verify tests for deferred review and concurrent-change refusal
-- [ ] 6.3 Implement indirect impact traversal with dependency paths and cycle reporting, and `impact --diff`; verify tests for the A←B←C scenario
-- [ ] 6.4 Implement principle configuration, triage obligations and `triage` recording; verify tests for principle-reworded and triage-selects-consumers scenarios
-- [ ] 6.5 Implement enrolled instruction consumers; verify the instruction-file scenario
-- [ ] 6.6 Document freshness, review and triage in `docs/freshness.md`; verify its command examples run against a fixture
+- [x] 6.1 Implement review records (paths, schema, deterministic serializer) and computed suspicion with per-relationship fingerprints; verify tests for the dependencies-reviewed-at-different-times, detail-only and re-recording scenarios
+- [x] 6.2 Implement `review <id>` presenting diffs, paths, specs and beads, recording outcomes, with stale-write protection; verify tests for deferred review and concurrent-change refusal
+- [x] 6.3 Implement indirect impact traversal with dependency paths and cycle reporting, and `impact --diff`; verify tests for the A←B←C scenario
+- [x] 6.4 Implement principle configuration, triage obligations and `triage` recording; verify tests for principle-reworded and triage-selects-consumers scenarios
+- [x] 6.5 Implement enrolled instruction consumers; verify the instruction-file scenario
+- [x] 6.6 Document freshness, review and triage in `docs/freshness.md`; verify its command examples run against a fixture
 
 ## 7. Authority and acceptance
 

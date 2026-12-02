@@ -57,7 +57,7 @@ describe("docs/references.md examples", () => {
     const { readConfig } = await import("../../src/config.js");
     const { MemorySource } = await import("../../src/integrations/git/file-source.js");
     const result = readConfig(new MemorySource({ "openspec/arch.yaml": fencedBlocks("docs/references.md", "yaml")[0]! }));
-    expect(result).toEqual({ config: { sources: ["src/**/*.py"], tests: ["tests/**"], limits: { governingTokens: 2000, fanOut: 25 } }, diagnostics: [] });
+    expect(result).toEqual({ config: { sources: ["src/**/*.py"], tests: ["tests/**"], instructions: [], principles: [], blocking: [], limits: { governingTokens: 2000, fanOut: 25 } }, diagnostics: [] });
   });
 
   it("the python example's citation is found by the scanner", async () => {
@@ -93,5 +93,49 @@ describe("docs/validation.md example", () => {
   it("shows the hook block the installer writes", async () => {
     const { hookBlock } = await import("../../src/integrations/git/hooks.js");
     expect(fencedBlocks("docs/validation.md", "sh")[1]!.trimEnd()).toBe(hookBlock());
+  });
+});
+
+describe("docs/freshness.md examples", () => {
+  it("runs every documented command against the documented fixture", async () => {
+    const { createTestRepo } = await import("../helpers/git-repo.js");
+    const { main } = await import("../../src/cli/index.js");
+    const markdown = fencedBlocks("docs/freshness.md", "markdown");
+    const repo = createTestRepo({
+      "openspec/config.yaml": "schema: spec-driven\n",
+      "openspec/architecture/a.md": markdown[0]!,
+      "openspec/architecture/b.md": markdown[1]!,
+    });
+    const run = async (line: string) => {
+      const args = (line.match(/"[^"]*"|\S+/g) ?? []).map((a) => a.replace(/^"|"$/g, "")).slice(1);
+      let out = "";
+      let err = "";
+      const code = await main(args, {
+        stdout: { write: (t) => void (out += t) },
+        stderr: { write: (t) => void (err += t) },
+        cwd: repo.root,
+        env: { ...process.env, OPENSPEC_ARCH_REVIEWER: "human:Imi" },
+      });
+      return { code, out, err };
+    };
+    try {
+      const commands = fencedBlocks("docs/freshness.md", "sh").flatMap((b) => b.trim().split("\n"));
+      let token = "";
+      const results: Record<string, { code: number; out: string; err: string }> = {};
+      for (const command of commands) {
+        if (command.includes("principles.single-writer") || command.includes("file:CLAUDE.md") || command.includes("--change my-change")) continue;
+        const r = await run(command.replace("<token>", token));
+        results[command] = r;
+        const m = /--expect ([0-9a-f]+)/.exec(r.out);
+        if (m !== null) token = m[1]!;
+        expect(r.code, `${command}\n${r.err}`).toBe(0);
+      }
+      expect(results["openspec-arch status"]!.out).toContain("Unreviewed: 1 relationships in 1 consumers");
+      expect(results["openspec-arch review b"]!.out).toContain("unreviewed  a");
+      expect(repo.read("openspec/.arch/reviews/b.yaml")).toContain("reason: b's rule holds as written");
+      expect(Object.keys(results)).toContain("openspec-arch impact --diff");
+    } finally {
+      repo.dispose();
+    }
   });
 });

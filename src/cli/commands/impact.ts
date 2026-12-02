@@ -1,11 +1,13 @@
 import { parseArgs } from "node:util";
+import { diffImpact } from "../../freshness/diff.js";
+import { resolveCommit, RevisionSource } from "../../integrations/git/git-sources.js";
 import { findProjectRoot, loadProject } from "../../model/project.js";
 import { resolveId, resolveSpecRef, specView, targetKey, type RelationshipKind, type ResolvedRelationship } from "../../references/index.js";
 import { ExitCode } from "../exit-codes.js";
 import { emit } from "../output.js";
 import type { Command } from "../types.js";
 
-const KIND_ORDER: RelationshipKind[] = ["governing", "requires", "supporting", "implementation", "verification", "work"];
+const KIND_ORDER: RelationshipKind[] = ["governing", "requires", "supporting", "implementation", "verification", "instruction", "work"];
 
 const describeSource = (r: ResolvedRelationship): string =>
   r.source.kind === "unit"
@@ -18,16 +20,21 @@ const describeSource = (r: ResolvedRelationship): string =>
 export const impactCommand: Command = {
   name: "impact",
   summary: "List everything that cites an ID or spec reference",
-  usage: "openspec-arch impact <id | spec:capability[/requirement]> [--json]",
+  usage: "openspec-arch impact <id | spec:capability[/requirement]> [--json]\n       openspec-arch impact --diff [--since <revision>] [--json]",
   async run(args, io) {
     let parsed;
     try {
-      parsed = parseArgs({ args, allowPositionals: true, options: { json: { type: "boolean" } } });
+      parsed = parseArgs({ args, allowPositionals: true, options: { json: { type: "boolean" }, diff: { type: "boolean" }, since: { type: "string" } } });
     } catch (error) {
       io.stderr.write(`openspec-arch impact: ${error instanceof Error ? error.message : String(error)}\nUsage: ${this.usage}\n`);
       return ExitCode.Usage;
     }
     const json = parsed.values.json === true;
+    if (parsed.values.diff === true) return runDiff(parsed.values.since ?? "HEAD", parsed.positionals, json, io);
+    if (parsed.values.since !== undefined) {
+      io.stderr.write(`openspec-arch impact: --since goes with --diff\nUsage: ${this.usage}\n`);
+      return ExitCode.Usage;
+    }
     const raw = parsed.positionals[0];
     if (raw === undefined || parsed.positionals.length > 1) {
       io.stderr.write(`Usage: ${this.usage}\n`);
@@ -112,3 +119,32 @@ export const impactCommand: Command = {
     return key === undefined || unresolved.length > 0 ? ExitCode.Findings : ExitCode.Ok;
   },
 };
+
+/** `impact --diff`: what the governing changes since a revision affect (spec: architecture-freshness, indirect impact). */
+async function runDiff(since: string, positionals: string[], json: boolean, io: Parameters<Command["run"]>[1]): Promise<ExitCode> {
+  if (positionals.length > 0) {
+    io.stderr.write("openspec-arch impact: --diff takes no ID\n");
+    return ExitCode.Usage;
+  }
+  const root = findProjectRoot(io.cwd);
+  if (root === undefined) {
+    io.stderr.write("openspec-arch impact: no OpenSpec project (openspec/ directory) found here or above\n");
+    return ExitCode.Usage;
+  }
+  const commit = resolveCommit(root, since);
+  if (commit === undefined) {
+    io.stderr.write(`openspec-arch impact: '${since}' is not a commit\n`);
+    return ExitCode.Usage;
+  }
+  const current = await loadProject(root, { env: io.env });
+  const base = await loadProject(root, { source: new RevisionSource(root, commit), beads: false });
+  const impact = diffImpact(base, current);
+  const lines = [`Governing changes since ${since}: ${impact.changes.length}`];
+  lines.push(...impact.changes.map((c) => `  ${c.kind.padEnd(8)} ${c.id}`));
+  lines.push("", `Direct consumers (${impact.direct.length}):`, ...impact.direct.map((d) => `  ${d.consumer} → ${d.dependency}  ${d.path}:${d.line}`));
+  lines.push("", `Indirect impact (${impact.indirect.length}):`, ...impact.indirect.map((i) => `  ${i.path.join(" → ")}`));
+  lines.push("", `Other citations (${impact.cited.length}):`, ...impact.cited.map((c) => `  ${c.kind} ${c.source} → ${c.dependency}  ${c.path}${c.path.startsWith("bead:") ? "" : `:${c.line}`}`));
+  if (impact.cycles.length > 0) lines.push("", "Dependency cycles:", ...impact.cycles.map((c) => `  ${[...c, c[0]].join(" → ")}`));
+  emit(io.stdout, { data: { since, commit, ...impact }, text: lines.join("\n") }, json);
+  return ExitCode.Ok;
+}

@@ -1,0 +1,173 @@
+# Freshness and review
+
+When governing text changes, everything that relies on it may need another look. openspec-arch tracks this per relationship: a *consumer* (an architecture unit, or an enrolled instruction file) and one of its governing *dependencies* (an ID it cites inside `What holds` or lists in `requires`, or a `§spec:` requirement or capability).
+
+Nothing is stored except by an explicit review. Every status is computed from current fingerprints and the review records, so editing a document never counts as reviewing it.
+
+## Statuses
+
+| Status | Meaning |
+|---|---|
+| `unreviewed` | No review has been recorded for this relationship |
+| `current` | Neither side's governing text changed since the review |
+| `suspect` | The dependency's governing text changed, the consumer's did, or both; the status says which |
+| `deferred` | Reviewed as deferred, with a bead carrying the remaining work; still current otherwise |
+| `escalated` | Reviewed as an architectural conflict that needs resolving |
+| `unverifiable` | The review was fingerprinted by a normalizer this version can't run; review again |
+| `broken` | The dependency doesn't resolve (also an error in `validate`) |
+
+Only governing text counts. Rewording the `Design` part of a document changes nothing for its consumers; rewording its `What holds` makes every consumer suspect.
+
+## Example
+
+Take a project with:
+
+```markdown
+---
+id: a
+---
+# a
+
+## What holds
+
+- A holds.
+```
+
+as `openspec/architecture/a.md`, and
+
+```markdown
+---
+id: b
+---
+# b
+
+## What holds
+
+- B relies on §a.
+```
+
+as `openspec/architecture/b.md`. Then:
+
+```sh
+openspec-arch status
+```
+
+lists the open obligations: here, one unreviewed relationship, `b → a`.
+
+```sh
+openspec-arch review b
+```
+
+shows each of `b`'s governing dependencies with its status, where `b` cites it, the current text of the dependency, related beads, and the command to record the review. That command includes an `--expect` token for the state just shown.
+
+```sh
+openspec-arch review b --outcome unchanged --reason "b's rule holds as written" --expect <token>
+```
+
+records the review in `openspec/.arch/reviews/b.yaml`. If anything changed between showing and recording (either side's fingerprint, or the record file), the write is refused and you're told to review again. Without `--dependency <id>`, every open relationship of the consumer is recorded.
+
+Outcomes:
+- `revised`: the consumer was changed to fit;
+- `unchanged`: it still holds as written;
+- `deferred`: needs `--obligation <bead>`, the bead carrying the work;
+- `escalated`: a conflict for whoever decides the architecture.
+
+The reviewer is taken from `OPENSPEC_ARCH_REVIEWER` (`human:<name>` or `agent:<harness>`) when set. Otherwise it's detected: an agent harness from its environment, or the Git user at an interactive terminal.
+
+If `a`'s governing text changes later, `b → a` becomes suspect. `openspec-arch review b` then shows a diff of `a`'s governing text from the reviewed version to the current one. The reviewed version is read at the commit the review was recorded at. If the review was made on uncommitted text, the diff isn't available and the tool says so instead of guessing.
+
+## Indirect impact
+
+If `c` relies on `b` and `b` on `a`, a change to `a` makes `b → a` suspect. `c` is listed as an *indirect impact*, via `b`, but isn't suspect: `b`'s own contract didn't change. If reviewing `b` leads to a change in `b`'s governing text, then `c → b` becomes suspect directly. Cycles in governing dependencies are reported, not followed.
+
+```sh
+openspec-arch impact --diff
+```
+
+compares the governing text of accepted architecture with a revision (`--since`, default `HEAD`). It lists what changed, the direct consumers, the indirect impact with its path, and other citations (code, tests, beads, explanatory text).
+
+## Principles
+
+A principle is cited by nearly everything. Making every consumer suspect whenever one is reworded would make "suspect" meaningless. IDs listed as principles in `openspec/arch.yaml` (with everything below them) work differently:
+
+```yaml
+principles:
+  - principles
+```
+
+When a principle's governing text changes, there's one **triage obligation** for it, listing the consumers reviewed against the older text. None of them becomes suspect on its own.
+
+```sh
+openspec-arch triage principles.single-writer
+openspec-arch triage principles.single-writer --affected x,y --reason "only x and y write shared state" --expect <token>
+```
+
+Recording the triage clears the obligation. The consumers named as affected become suspect, to be reviewed as usual. `--none` records that none is affected.
+
+## Instruction files
+
+Agent instruction files and READMEs restate architecture, and they're the most-read copies. Enroll them in `openspec/arch.yaml`:
+
+```yaml
+instructions:
+  - AGENTS.md
+  - CLAUDE.md
+  - ".agents/skills/**/*.md"
+```
+
+Each enrolled file is a consumer named `file:<path>`, depending on every ID it cites:
+
+```sh
+openspec-arch review file:CLAUDE.md
+```
+
+Its records live under `openspec/.arch/reviews/files/`. Enrolled files are also listed by `openspec-arch impact <id>`, as `instruction`.
+
+## Changes
+
+A change's overlay units are reviewed in the change's view, and their records live in `openspec/changes/<change>/.arch/reviews/`:
+
+```sh
+openspec-arch review b --change my-change
+```
+
+Until the change has its own record, the accepted record applies, so an overlay that leaves a unit's governing text alone keeps that unit current.
+
+## Records
+
+```yaml
+version: 1
+consumer: b
+dependencies:
+  a:
+    slice: contract
+    consumer-fingerprint: sha256:…
+    fingerprint: sha256:…
+    normalizer: 1
+    outcome: unchanged
+    reason: b's rule holds as written
+    reviewer:
+      kind: human
+      name: Imi
+    at: 2026-12-02T12:00:00Z
+    commit: 1c2d…
+```
+
+- **One file per consumer, latest state only.** History is in Git.
+- **Deterministic.** Keys come in a fixed order and dependencies are sorted, so the same review writes the same bytes, and reviews of different consumers never touch the same file.
+- **Both sides per relationship.** Each entry holds both fingerprints as they were when that relationship was reviewed, so dependencies reviewed at different times stay independent.
+
+## In validation
+
+`validate` reports:
+- **warnings:** suspect and escalated relationships, unverifiable reviews, principles awaiting triage, dependency cycles;
+- **advisories:** deferred reviews, and each consumer that was never reviewed;
+- **errors:** malformed or misplaced records.
+
+To make an obligation block commits, list its finding type in `openspec/arch.yaml`:
+
+```yaml
+blocking:
+  - suspect-relationship
+  - principle-triage
+```

@@ -1,7 +1,8 @@
 import picomatch from "picomatch";
 import type { ArchConfig } from "../config.js";
 import type { FileSource, ReadFailure } from "../integrations/git/file-source.js";
-import { citationsInText } from "./citations.js";
+import { parseMarkdown } from "../documents/parse.js";
+import { citationsInMarkdown, citationsInText } from "./citations.js";
 import type { Relationship } from "./relationships.js";
 
 /** Coverage of a scan: what was looked at, and what could not be. */
@@ -14,6 +15,8 @@ export interface ScanCoverage {
 
 export interface CodeScan {
   relationships: Relationship[];
+  /** Enrolled instruction files' contents, by path: they are freshness consumers. */
+  instructionTexts: Map<string, string>;
   coverage: ScanCoverage;
 }
 
@@ -29,7 +32,9 @@ function matchingFiles(source: FileSource, globs: string[], unread: ReadFailure[
   const negative = globs.filter((g) => g.startsWith("!")).map((g) => picomatch(g.slice(1), { dot: true }));
   const excluded = (path: string): boolean => negative.some((isMatch) => isMatch(path));
   for (const glob of globs.filter((g) => !g.startsWith("!"))) {
-    const base = picomatch.scan(glob).base;
+    // A pattern without wildcards names a file: list its directory, not the file itself.
+    const scanned = picomatch.scan(glob);
+    const base = scanned.isGlob ? scanned.base : glob.includes("/") ? glob.slice(0, glob.lastIndexOf("/")) : "";
     const listed = source.list(base);
     unread.push(...listed.failures);
     const isMatch = picomatch(glob, { dot: true });
@@ -48,12 +53,14 @@ function matchingFiles(source: FileSource, globs: string[], unread: ReadFailure[
 export function scanCode(source: FileSource, config: ArchConfig): CodeScan {
   const unread: ReadFailure[] = [];
   const skipped: string[] = [];
+  const instructions = matchingFiles(source, config.instructions, unread, skipped);
   const tests = matchingFiles(source, config.tests, unread, skipped);
   const sources = matchingFiles(source, config.sources, unread, skipped);
   const relationships: Relationship[] = [];
+  const instructionTexts = new Map<string, string>();
   let filesScanned = 0;
 
-  const all = [...new Set([...tests, ...sources])].filter((p) => !OPENSPEC.test(p)).sort();
+  const all = [...new Set([...instructions, ...tests, ...sources])].filter((p) => !OPENSPEC.test(p)).sort();
   for (const path of all) {
     const read = source.read(path);
     if (read.kind === "missing") continue;
@@ -66,6 +73,17 @@ export function scanCode(source: FileSource, config: ArchConfig): CodeScan {
       continue;
     }
     filesScanned++;
+    if (instructions.has(path)) {
+      // Instruction files are usually Markdown: code and comments in them are not citations.
+      instructionTexts.set(path, read.text);
+      const found = path.endsWith(".md") ? citationsInMarkdown(parseMarkdown(read.text), read.text) : citationsInText(read.text, 1, 0);
+      for (const c of found) {
+        const r: Relationship = { kind: "instruction", source: { kind: "file", path }, target: c.target, path, line: c.line };
+        if (c.offset !== undefined) r.offset = c.offset;
+        relationships.push(r);
+      }
+      continue;
+    }
     const kind = tests.has(path) ? "verification" : "implementation";
     for (const c of citationsInText(read.text, 1, 0)) {
       const r: Relationship = { kind, source: { kind: "file", path }, target: c.target, path, line: c.line };
@@ -73,7 +91,7 @@ export function scanCode(source: FileSource, config: ArchConfig): CodeScan {
       relationships.push(r);
     }
   }
-  return { relationships, coverage: { filesScanned, skipped: skipped.sort(), unread } };
+  return { relationships, instructionTexts, coverage: { filesScanned, skipped: skipped.sort(), unread } };
 }
 
 /** Work relationships from bead descriptions (spec: architecture-references, bead citations). */

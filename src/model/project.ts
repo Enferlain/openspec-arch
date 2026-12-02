@@ -7,7 +7,7 @@ import { gitPath } from "../integrations/git/git-sources.js";
 import { listBeads, type BeadsRead } from "../integrations/beads/index.js";
 import { WorkingTreeSource, type FileSource } from "../integrations/git/file-source.js";
 import { readSpecs, type SpecSnapshot } from "../integrations/openspec/specs.js";
-import { buildReferenceIndex, scanCode, type ReferenceIndex } from "../references/index.js";
+import { buildReferenceIndex, scanCode, type CodeScan, type ReferenceIndex } from "../references/index.js";
 import { ViewCache } from "./view.js";
 
 /**
@@ -44,6 +44,7 @@ export interface Project {
   architecture: ArchitectureSnapshot;
   specs: SpecSnapshot;
   views: ViewCache;
+  code: CodeScan;
   references: ReferenceIndex;
   diagnostics: Diagnostic[];
 }
@@ -91,5 +92,5 @@ export async function loadProject(root: string, options: LoadOptions = {}): Prom
     ...architecture.registry.diagnostics,
     ...references.diagnostics,
   ];
-  return { root, source, config, architecture, specs, views, references, diagnostics };
+  return { root, source, config, architecture, specs, views, code, references, diagnostics };
 }

@@ -34,7 +34,10 @@ async function validate(args: string[], cwd = repo.root): Promise<{ code: number
   let err = "";
   const io: Io = { stdout: { write: (t) => void (out += t) }, stderr: { write: (t) => void (err += t) }, cwd, env: env() };
   const code = await main(["validate", ...args, "--json"], io);
-  return { code, out, err, report: (out === "" ? undefined : JSON.parse(out)) as ValidationReport };
+  const report = (out === "" ? undefined : JSON.parse(out)) as ValidationReport;
+  // These tests are not about freshness: never-reviewed consumers (an advisory) are left out.
+  if (report !== undefined) report.findings = report.findings.filter((f) => f.type !== "unreviewed-relationships");
+  return { code, out, err, report };
 }
 
 const types = (r: ValidationReport): string[] => [...new Set(r.findings.map((f) => f.type))].sort();

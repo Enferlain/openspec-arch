@@ -5,6 +5,7 @@ import { ExitCode } from "./exit-codes.js";
 import { impactCommand } from "./commands/impact.js";
 import { validateCommand } from "./commands/validate.js";
 import { gitHooksCommand } from "./commands/git-hooks.js";
+import { reviewCommand, statusCommand, triageCommand } from "./commands/freshness.js";
 import { emit } from "./output.js";
 import type { Command, Io } from "./types.js";
 import { packageVersion } from "../version.js";
@@ -12,7 +13,7 @@ import { packageVersion } from "../version.js";
 export type { Command, Io } from "./types.js";
 
 /** Registered subcommands, in help order. */
-export const commands: Command[] = [validateCommand, impactCommand, gitHooksCommand];
+export const commands: Command[] = [validateCommand, statusCommand, reviewCommand, triageCommand, impactCommand, gitHooksCommand];
 
 export function version(): string {
   return packageVersion();

@@ -171,3 +171,19 @@ describe("references", () => {
     expect(codes(requiresDiagnostics(doc, documentRelationships(doc), canonical))).toEqual(["redundant-requires"]);
   });
 });
+
+describe("found while building group 6", () => {
+  it("matches a plain file path (no wildcard) in sources, tests and instructions", () => {
+    const source = new MemorySource({
+      "openspec/arch.yaml": "sources: ['src/main.py']\ntests: ['test_main.py']\ninstructions: ['CLAUDE.md']\n",
+      "src/main.py": "# §a\n",
+      "test_main.py": "# §a\n",
+      "CLAUDE.md": "Follow §a.\n",
+    });
+    expect(scanCode(source, readConfig(source).config).relationships.map((r) => [r.kind, r.path])).toEqual([
+      ["instruction", "CLAUDE.md"],
+      ["implementation", "src/main.py"],
+      ["verification", "test_main.py"],
+    ]);
+  });
+});

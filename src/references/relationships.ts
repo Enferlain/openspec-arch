@@ -8,9 +8,10 @@ import { citationsInMarkdown, targetKey, type CitationTarget } from "./citations
  * - requires: declared in `requires` without a citation
  * - supporting: cited elsewhere in architecture prose
  * - implementation / verification: cited from source / test files
+ * - instruction: cited from an enrolled instruction file (a freshness consumer)
  * - work: cited from a bead
  */
-export type RelationshipKind = "governing" | "requires" | "supporting" | "implementation" | "verification" | "work";
+export type RelationshipKind = "governing" | "requires" | "supporting" | "implementation" | "verification" | "instruction" | "work";
 
 export type RelationshipSource =
   | { kind: "unit"; id: string; change?: string }
