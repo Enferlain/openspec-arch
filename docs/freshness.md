@@ -137,7 +137,7 @@ openspec-arch review b --change my-change
 
 This works for changes with only spec deltas too. If the change leaves everything `b` depends on alone, there's nothing to review in it, and you're told to review `b` without `--change`.
 
-Until the change has its own record, the accepted record applies, so an overlay that leaves a unit's governing text alone keeps that unit current. An inherited relationship whose state in the change is the same as in accepted architecture is reported once, as accepted.
+Until the change has its own record, the accepted record applies, so an overlay that leaves a unit's governing text alone keeps that unit current. An inherited relationship whose state in the change is the same as in accepted architecture is reported once, as accepted. Carrying a change's reviews into accepted architecture when the change is accepted comes with acceptance (task group 7).
 
 ## Records
 

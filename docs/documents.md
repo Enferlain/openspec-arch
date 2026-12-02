@@ -20,7 +20,7 @@ requires:
 - `id` is required. A document without one is a validation error.
 - `title` is optional.
 - `requires` lists governing dependencies that the text doesn't cite (see [references](references.md)).
-- `status` is not used. Whether text is accepted or proposed is computed from where it lives and from acceptance records. A `status` field produces a warning.
+- `status` is not used. Whether text is accepted or proposed follows from where it lives (and, once acceptance is implemented, from acceptance records). A `status` field produces a warning.
 
 ## IDs
 
@@ -139,4 +139,4 @@ legacy:             # historical identifiers, possibly many-to-many, never rewri
 - An ID that is still declared can't be listed as renamed or removed: citations of it would be ambiguous.
 - **`legacy`** maps historical identifiers, such as decision numbers, to the IDs that now hold their content. The tool proposes rewrites of legacy citations, but never applies them on its own.
 
-`openspec-arch mv <old> <new>` renames an ID and maintains this file.
+`openspec-arch mv <old> <new>`, which will rename an ID and maintain this file, isn't implemented yet (task group 7). Until then, edit `ids.yaml` by hand; `validate --fix` rewrites citations of renamed IDs.

@@ -35,12 +35,13 @@ One limitation: Markdown renders `\\§a` (an escaped backslash, then a citation)
 
 | Where | Relationship | Effect |
 |---|---|---|
-| Inside a `What holds` section | Governing dependency | Loaded as mandatory context; a change to the target makes this unit suspect |
+| Inside a `What holds` section | Governing dependency | A change to the target makes this unit suspect; mandatory context once `context` exists |
 | `requires:` in frontmatter or a section's ID comment | Governing dependency | The same, for dependencies the text doesn't cite |
-| Elsewhere in an architecture document | Supporting reference | Listed in context, loaded only when asked for |
+| Elsewhere in an architecture document | Supporting reference | Shown by `impact`; listed (not loaded) in context once `context` exists |
 | A configured source file | Implementation reference | Shown by `impact` |
 | A configured test file | Verification reference | Shown by `impact` |
-| A bead's description | Work reference | Shown by `impact`; used as the starting point for `context --bead` |
+| An enrolled instruction file (`instructions:`) | Instruction dependency | Governing for the file: a change to the target makes it suspect (see [freshness](freshness.md)); shown by `impact` |
+| A bead's description | Work reference | Shown by `impact`; will be the starting point for `context --bead` |
 | An ordinary Markdown link | Navigation only | No relationship |
 
 For example:
@@ -74,7 +75,7 @@ To mention an ID inside `What holds` without depending on it, use an ordinary Ma
 
 ## Code, tests and beads
 
-Source and test files are scanned according to `openspec/arch.yaml`:
+Source, test and instruction files are scanned according to `openspec/arch.yaml`:
 
 ```yaml
 sources:
@@ -89,7 +90,8 @@ def restore():
 ```
 
 - **Citations survive file moves.** The next scan finds them at the new location.
-- **Tests take precedence:** a file matched by both lists counts as a test.
+- **Precedence:** a file matched by several lists counts once: as an instruction file first, then a test, then a source.
+- **A plain path works as a pattern:** `AGENTS.md` matches that file.
 - **A pattern starting with `!` excludes** what the other patterns in the same list include, for example `!src/generated/**`.
 - **Never scanned as code:** anything under `openspec/` (architecture, specs and changes have their own readers), `.git/`, `node_modules/`, and symbolic links. Matched symbolic links and binary files are listed as skipped in the coverage. A path that passes through a symbolic link anywhere is never read, in the working tree or in Git snapshots alike.
 - **String literals count too.** The scanner doesn't distinguish comments from strings, so exclude fixture files whose strings contain `§` from the globs.

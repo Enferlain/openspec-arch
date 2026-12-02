@@ -6,14 +6,14 @@
 
 | Check | Errors | Warnings and advisories |
 |---|---|---|
-| `config` | Malformed `openspec/arch.yaml` | Unknown keys |
+| `config` | Malformed `openspec/arch.yaml` | Unknown keys; `blocking` entries that aren't finding types and `principles` entries that aren't declared IDs |
 | `identities` | Missing, invalid or duplicate IDs | ID prefix doesn't match the parent; an area `index.md` without an ID |
 | `governing-structure` | Malformed ID comments; an identified section, a second `What holds` or an ID inside a `What holds` | Empty or repeated `What holds`; an ignored `status:` |
 | `registry` | Malformed `ids.yaml`; rename cycles; a declared ID that `ids.yaml` renames or removes | |
 | `references` | Citations of unknown or removed IDs; unresolved spec references; a requirement the citing change removes | Citations of renamed IDs; redundant `requires`; spec references pending in an active change. Advisory: `requires` the text never cites |
 | `spec-deltas` | Deltas that can't apply (e.g. MODIFIED under an old name, RENAMED onto an existing requirement); duplicate requirement names; slug collisions | An ADDED requirement whose synchronized version differs (`delta-out-of-sync`); a reference several changes provide differently (`ambiguous-spec-reference`) |
 | `sizes` | | Governing text over `limits.governingTokens`. Advisory: IDs with more governing consumers than `limits.fanOut` |
-| `freshness` | Malformed or misplaced review records | Suspect and escalated reviews, reviews under an unsupported normalizer, principles awaiting triage, dependency cycles. Advisory: deferred reviews, consumers never reviewed |
+| `freshness` | Malformed or misplaced review records | Suspect and escalated reviews, reviews under an unsupported normalizer, principles awaiting triage, dependency cycles. Advisory: deferred reviews, consumers never reviewed, review entries that match no relationship |
 
 `blocking` in `openspec/arch.yaml` lists finding types to report as errors instead, so a team can make, say, `suspect-relationship` fail the commit gate. See [freshness](freshness.md).
 
@@ -47,7 +47,7 @@ A revision that starts with `-` has to be written with `=`: `--since=-x`.
 - `requires` entries are left alone, because they're declarations, not citations;
 - bead descriptions are left alone, because they're live state.
 
-What it didn't fix is listed with the reason (`openspec-arch mv` handles those). It then validates again and reports what's left.
+What it didn't fix is listed with the reason. It then validates again and reports what's left.
 
 ## Findings
 
@@ -118,7 +118,7 @@ and `--json` gives:
 }
 ```
 
-- **`id`** is stable: it comes from the finding's type, its file, the IDs involved and its message with line numbers, other numbers and absolute paths removed. Never from the run or its order. Moving the citation to another line keeps the same `id`, so tools can deduplicate findings across runs. Findings of one type about the same IDs in one file are merged, with every location listed.
+- **`id`** is stable: it comes from the finding's type, its file, the IDs involved and its message with line numbers, other numbers and absolute paths removed. Findings whose message describes changing state (freshness findings) use a fixed key instead of the message. Never from the run or its order. Moving the citation to another line keeps the same `id`, so tools can deduplicate findings across runs. Findings of one type about the same IDs in one file are merged, with every location listed.
 - **`basis`** is `live` when the finding depends on bead data, which a Git snapshot doesn't contain.
 - **`coverage`** says what was looked at. A report with no findings and nothing checked says so in its text: "No architecture documents exist, so nothing about architecture was verified."
 
