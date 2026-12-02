@@ -86,16 +86,23 @@ export function citationsInMarkdown(root: Root, source?: string): Citation[] {
           result.push(...direct);
           return;
         }
-        const seen = new Map<string, number>();
-        for (const c of found) {
-          const n = seen.get(c.raw) ?? 0;
-          seen.set(c.raw, n + 1);
-          let at = -1;
-          for (let i = 0; i <= n; i++) {
-            at = span.indexOf(c.raw, at + 1);
-            if (at === -1) break;
-          }
-          if (at !== -1) c.offset = start + at;
+        // Escapes or entities make the source differ from the value. Map the
+        // n-th occurrence of the citation's text in the value (escaped
+        // occurrences included) to the n-th in the source span, but only when
+        // both contain it equally often; otherwise the offset stays unknown
+        // and --fix leaves the citation alone.
+        const located = citationsInText(node.value, node.position?.start.line ?? 1, 0);
+        const count = (text: string, raw: string): number[] => {
+          const at: number[] = [];
+          for (let i = text.indexOf(raw); i !== -1; i = text.indexOf(raw, i + 1)) at.push(i);
+          return at;
+        };
+        for (const [k, c] of found.entries()) {
+          const inValue = count(node.value, c.raw);
+          const inSpan = count(span, c.raw);
+          if (inValue.length !== inSpan.length) continue;
+          const n = inValue.indexOf(located[k]!.offset!);
+          if (n !== -1) c.offset = start + inSpan[n]!;
         }
       }
       result.push(...found);

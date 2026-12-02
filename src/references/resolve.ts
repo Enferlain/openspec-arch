@@ -73,6 +73,8 @@ export type SpecResolution =
   | { kind: "pending"; change: string; requirement?: Requirement; capability?: Capability }
   /** From inside a change: that change removes it. */
   | { kind: "removed-by-change"; change: string; name: string }
+  /** From accepted architecture: several active changes provide it, differently. */
+  | { kind: "ambiguous"; changes: string[] }
   | { kind: "unresolved" };
 
 interface ParsedRef {
@@ -129,7 +131,9 @@ export function resolveSpecRef(view: SpecView, ref: string): SpecResolution {
     const slug = hit.slug;
 
     if (view.change !== undefined) {
-      const ownFinal = finalName(slug, view.renamed.get(cap.path) ?? []);
+      // One history: renames already archived, then the change's own.
+      const history = [...view.snapshot.archivedRenames.filter((r) => r.capability === cap.path), ...(view.renamed.get(cap.path) ?? [])];
+      const ownFinal = finalName(slug, history);
       const own = ownFinal === undefined ? undefined : cap.requirements.get(ownFinal);
       if (own !== undefined) return { kind: "renamed", requirement: own, via: "change", proposed: true };
       // A requirement the change removes, possibly after renaming it.
@@ -146,11 +150,28 @@ export function resolveSpecRef(view: SpecView, ref: string): SpecResolution {
     if (archived !== undefined) return { kind: "renamed", requirement: archived, via: "archive", proposed: proposed(archived) };
   }
   if (view.change === undefined) {
+    // Every active change that provides it. Changes are isolated, so
+    // accepted text never silently binds to one of several proposals.
+    const providers: { change: string; requirement?: Requirement; capability?: Capability }[] = [];
     for (const [change, specs] of view.others) {
       const pending = lookup(specs, ref);
       if (pending === undefined) continue;
-      if (pending.requirement !== undefined) return { kind: "pending", change, requirement: pending.requirement };
-      if (pending.slug === undefined) return { kind: "pending", change, capability: pending.capability };
+      if (pending.requirement !== undefined) providers.push({ change, requirement: pending.requirement });
+      else if (pending.slug === undefined) providers.push({ change, capability: pending.capability });
+    }
+    if (providers.length === 1) {
+      const p = providers[0]!;
+      return p.requirement !== undefined ? { kind: "pending", change: p.change, requirement: p.requirement } : { kind: "pending", change: p.change, capability: p.capability! };
+    }
+    if (providers.length > 1) {
+      const blocks = new Set(providers.map((p) => p.requirement?.block.trim() ?? `capability:${p.capability?.path}`));
+      if (blocks.size === 1) {
+        const p = providers[0]!;
+        return p.requirement !== undefined
+          ? { kind: "pending", change: providers.map((x) => x.change).join(", "), requirement: p.requirement }
+          : { kind: "pending", change: providers.map((x) => x.change).join(", "), capability: p.capability! };
+      }
+      return { kind: "ambiguous", changes: providers.map((p) => p.change) };
     }
   }
   return { kind: "unresolved" };

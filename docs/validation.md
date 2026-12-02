@@ -11,7 +11,7 @@
 | `governing-structure` | Malformed ID comments; an identified section, a second `What holds` or an ID inside a `What holds` | Empty or repeated `What holds`; an ignored `status:` |
 | `registry` | Malformed `ids.yaml`; rename cycles; a declared ID that `ids.yaml` renames or removes | |
 | `references` | Citations of unknown or removed IDs; unresolved spec references; a requirement the citing change removes | Citations of renamed IDs; redundant `requires`; spec references pending in an active change. Advisory: `requires` the text never cites |
-| `spec-deltas` | Deltas that don't apply (e.g. MODIFIED under an old name); duplicate requirement names; slug collisions | |
+| `spec-deltas` | Deltas that can't apply (e.g. MODIFIED under an old name, RENAMED onto an existing requirement); duplicate requirement names; slug collisions | An ADDED requirement whose synchronized version differs (`delta-out-of-sync`); a reference several changes provide differently (`ambiguous-spec-reference`) |
 | `sizes` | | Governing text over `limits.governingTokens`. Advisory: IDs with more governing consumers than `limits.fanOut` |
 
 Acceptance and freshness checks are added by later versions. A report lists the checks it actually ran in `checks`, so a passing report never implies a check that didn't run.

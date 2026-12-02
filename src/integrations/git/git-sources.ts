@@ -112,6 +112,11 @@ abstract class GitSource implements FileSource {
     const prefix = dir === "" || dir.endsWith("/") ? dir : `${dir}/`;
     const files: string[] = [];
     const skipped: ReadFailure[] = [];
+    const parts = dir.split("/").filter((p) => p !== "");
+    for (let i = 1; i <= parts.length; i++) {
+      const linked = parts.slice(0, i).join("/");
+      if (entries.get(linked)?.mode === "120000") return { files: [], failures: [], skipped: [{ path: linked, message: "symbolic link not followed" }] };
+    }
     for (const entry of entries.values()) {
       if (!entry.path.startsWith(prefix)) continue;
       if (entry.mode === "120000") skipped.push({ path: entry.path, message: "symbolic link not followed" });
@@ -136,7 +141,17 @@ abstract class GitSource implements FileSource {
     if (this.failure !== undefined) return { kind: "error", message: this.failure };
     if (this.unmerged.includes(path)) return { kind: "error", message: "unmerged (conflicted) in the index" };
     const entry = entries.get(path);
-    if (entry === undefined || entry.mode === "120000" || entry.mode === "160000") return { kind: "missing" };
+    if (entry?.mode === "120000") return { kind: "error", message: "symbolic link not followed" };
+    if (entry?.mode === "160000") return { kind: "error", message: "submodule not followed" };
+    if (entry === undefined) {
+      // A path below a committed symbolic link is not followed either.
+      const parts = path.split("/");
+      for (let i = 1; i < parts.length; i++) {
+        const prefix = parts.slice(0, i).join("/");
+        if (entries.get(prefix)?.mode === "120000") return { kind: "error", message: `'${prefix}' is a symbolic link; not followed` };
+      }
+      return { kind: "missing" };
+    }
     let blob = this.blobs.get(entry.sha);
     if (blob === undefined) {
       try {

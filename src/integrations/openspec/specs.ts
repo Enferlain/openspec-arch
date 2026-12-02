@@ -1,4 +1,5 @@
 import { diagnostic, type Diagnostic } from "../../diagnostics.js";
+import { requirementFingerprint } from "../../fingerprints/index.js";
 import type { FileSource, ReadFailure } from "../git/file-source.js";
 
 /**
@@ -233,23 +234,33 @@ export function applyDeltas(
       cap = { path: delta.capability, requirements: new Map() };
       specs.set(delta.capability, cap);
     }
+    // OpenSpec can synchronize a change's deltas into the main specs before
+    // the change is archived. A delta whose effect is already there is a
+    // normal state, not a conflict; only impossible operations are errors.
     const conflict = (message: string): void => void diagnostics.push(diagnostic("delta-conflict", "error", message, delta.path));
+    const outOfSync = (message: string): void => void diagnostics.push(diagnostic("delta-out-of-sync", "warning", message, delta.path));
+    const same = (a: Requirement, b: Requirement): boolean => requirementFingerprint(a).value === requirementFingerprint(b).value;
     for (const pair of delta.renamed) {
-      const req = cap.requirements.get(pair.from);
-      if (req === undefined) {
+      const from = cap.requirements.get(pair.from);
+      const to = cap.requirements.get(pair.to);
+      if (from !== undefined && to !== undefined) {
+        conflict(`RENAMED target '${pair.to}' already exists in '${delta.capability}' next to '${pair.from}'`);
+        continue;
+      }
+      if (from === undefined && to === undefined) {
         conflict(`RENAMED names '${pair.from}', which '${delta.capability}' does not have`);
         continue;
       }
-      if (cap.requirements.has(pair.to)) {
-        conflict(`RENAMED target '${pair.to}' already exists in '${delta.capability}'`);
-        continue;
+      if (from !== undefined) {
+        cap.requirements.delete(pair.from);
+        cap.requirements.set(pair.to, { ...from, name: pair.to, slug: requirementSlug(pair.to), proposedBy: delta.change });
       }
-      cap.requirements.delete(pair.from);
-      cap.requirements.set(pair.to, { ...req, name: pair.to, slug: requirementSlug(pair.to), proposedBy: delta.change });
+      // Applied now, or already synchronized: either way the change renamed it.
       renamed.set(delta.capability, [...(renamed.get(delta.capability) ?? []), pair]);
     }
     for (const name of delta.removed) {
-      if (!cap.requirements.delete(name)) conflict(`REMOVED names '${name}', which '${delta.capability}' does not have`);
+      // Absent already: removed by an earlier synchronization.
+      cap.requirements.delete(name);
       const set = removed.get(delta.capability) ?? new Set<string>();
       set.add(name);
       removed.set(delta.capability, set);
@@ -262,11 +273,14 @@ export function applyDeltas(
       cap.requirements.set(req.name, req);
     }
     for (const req of delta.added) {
-      if (cap.requirements.has(req.name)) {
-        conflict(`ADDED names '${req.name}', which '${delta.capability}' already has`);
+      const existing = cap.requirements.get(req.name);
+      if (existing !== undefined && existing.proposedBy === undefined && !same(existing, req)) {
+        outOfSync(`ADDED '${req.name}' differs from the synchronized requirement in '${delta.capability}'; synchronize the change again`);
+      } else if (existing !== undefined && existing.proposedBy !== undefined) {
+        conflict(`ADDED names '${req.name}', which this change already adds or renames to in '${delta.capability}'`);
         continue;
       }
-      cap.requirements.set(req.name, req);
+      cap.requirements.set(req.name, existing !== undefined && same(existing, req) ? existing : req);
     }
   }
   return { specs, removed, renamed, diagnostics };

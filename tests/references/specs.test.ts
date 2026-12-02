@@ -96,11 +96,11 @@ describe("delta application", () => {
     expect([...specs.get("export")!.requirements.keys()]).toEqual(["Portable export", "Bulk export", "Streaming export"]);
   });
 
-  it("reports delta operations naming missing requirements", () => {
+  it("reports MODIFIED of a requirement the specs do not have", () => {
     const snapshot = readSpecs(
       new MemorySource({
         "openspec/specs/export/spec.md": mainSpec(["A"]),
-        "openspec/changes/c/specs/export/spec.md": "## REMOVED Requirements\n### Requirement: Missing\n",
+        "openspec/changes/c/specs/export/spec.md": "## MODIFIED Requirements\n### Requirement: Missing\nText.\n",
       }),
     );
     expect(applyDeltas(snapshot.main, snapshot.deltas.get("c")!).diagnostics).toMatchObject([{ code: "delta-conflict", severity: "error" }]);

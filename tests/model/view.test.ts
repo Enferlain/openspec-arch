@@ -95,7 +95,7 @@ describe("overlay isolation", () => {
 });
 
 describe("references resolve through views", () => {
-  it("reports a citation of an ID its own change removed, and resolves it outside the change", async () => {
+  it("reports a citation of an ID a change removes, in the change's own overlay and in unchanged accepted documents", async () => {
     const repo = createTestRepo({
       "openspec/architecture/runstate.md": RUNSTATE,
       "openspec/changes/c1/architecture/runstate.md": `${RUNSTATE.replace(/## Restoration[\s\S]*/, "")}\nSee §runstate.restoration.\n`,
@@ -104,7 +104,13 @@ describe("references resolve through views", () => {
     try {
       const project = await loadProject(repo.root, { beads: false });
       const unresolved = project.references.diagnostics.filter((d) => d.code === "unresolved-reference");
-      expect(unresolved.map((d) => d.path)).toEqual(["openspec/changes/c1/architecture/runstate.md"]);
+      expect(unresolved.map((d) => [d.path, d.message.startsWith("in change 'c1': ")])).toEqual([
+        ["openspec/changes/c1/architecture/runstate.md", false],
+        ["openspec/architecture/iro.md", true],
+      ]);
+      // Outside the change, the accepted document's citation resolves.
+      expect(project.references.relationshipsIn().find((r) => r.path === "openspec/architecture/iro.md")?.resolved).toBe("runstate.restoration");
+      expect(project.references.relationshipsIn("c1").find((r) => r.path === "openspec/architecture/iro.md")?.resolved).toBeUndefined();
     } finally {
       repo.dispose();
     }

@@ -91,7 +91,7 @@ def restore():
 - **Citations survive file moves.** The next scan finds them at the new location.
 - **Tests take precedence:** a file matched by both lists counts as a test.
 - **A pattern starting with `!` excludes** what the other patterns in the same list include, for example `!src/generated/**`.
-- **Never scanned as code:** anything under `openspec/` (architecture, specs and changes have their own readers), `.git/`, `node_modules/`, and symbolic links. Matched symbolic links and binary files are listed as skipped in the coverage.
+- **Never scanned as code:** anything under `openspec/` (architecture, specs and changes have their own readers), `.git/`, `node_modules/`, and symbolic links. Matched symbolic links and binary files are listed as skipped in the coverage. A path that passes through a symbolic link anywhere is never read, in the working tree or in Git snapshots alike.
 - **String literals count too.** The scanner doesn't distinguish comments from strings, so exclude fixture files whose strings contain `§` from the globs.
 - **Coverage is reported:** how many files were scanned, and any that couldn't be read.
 
@@ -107,10 +107,15 @@ Beads are read live through `bd`, never from a Git snapshot. Findings that depen
 | An unknown ID | Error |
 | A requirement renamed by an archived change | Resolves to the current name, with a warning |
 | A requirement only an active change adds (cited from accepted architecture) | Warning: pending until that change is archived |
+| A requirement several active changes add differently (cited from accepted architecture) | Warning: ambiguous; it never binds to one of them |
 | A requirement the change removes (cited from inside that change) | Error |
 | A requirement the change renames (cited from inside that change) | Resolves to the new name, with a warning |
 
-Inside a change, references resolve against the main specs with that change's deltas applied, in OpenSpec's order: renamed, removed, modified, added.
+Inside a change, references resolve against the main specs with that change's deltas applied, in OpenSpec's order: renamed, removed, modified, added. Renames form one history: those of archived changes first, then the change's own, so `A → B` archived and `B → C` in the change resolves `§spec:…/a` to `C`.
+
+A change may already be synchronized into the main specs before it's archived. A delta whose effect is already there (an ADDED requirement with the same content, a RENAMED or REMOVED one already done) is accepted silently. An ADDED requirement whose synchronized version differs is a warning, `delta-out-of-sync`. Only impossible operations are errors.
+
+Every citation is resolved in each view it takes part in. Accepted documents a change doesn't replace, and all source and test files, also take part in that change's view. A citation that resolves in accepted architecture but breaks inside a change (because the change removes or renames what it cites) is reported for that change, as `in change '<name>': …`.
 
 ## Reverse lookup
 

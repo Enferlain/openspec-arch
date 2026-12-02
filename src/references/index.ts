@@ -25,8 +25,15 @@ export interface ResolvedRelationship extends Relationship {
 
 export interface ReferenceIndex {
   relationships: ResolvedRelationship[];
-  /** Relationships by resolved target key. */
+  /** Relationships by resolved target key (each in the view it belongs to). */
   byTarget: Map<string, ResolvedRelationship[]>;
+  /**
+   * The relationships in effect in a view, resolved in that view: for a
+   * change, its overlays' plus those of every accepted document it does not
+   * replace and of source and test files; for accepted architecture (no
+   * change), everything outside overlays. Beads are only in the accepted view.
+   */
+  relationshipsIn(change?: string): ResolvedRelationship[];
   diagnostics: Diagnostic[];
   coverage: { code: CodeScan["coverage"]; beads: { kind: "ok"; count: number } | { kind: "unavailable" | "error"; reason: string } };
 }
@@ -72,14 +79,52 @@ export function buildReferenceIndex(inputs: ReferenceInputs): ReferenceIndex {
     return view;
   };
 
-  const relationships: ResolvedRelationship[] = [];
-  for (const r of all) {
-    const change = sourceChange(r);
+  /** Resolve one relationship in one view, collecting what it reports. */
+  const resolveIn = (r: Relationship, change: string | undefined): { resolved: ResolvedRelationship; reports: Diagnostic[] } => {
+    const reports: Diagnostic[] = [];
     const live = r.source.kind === "bead" ? " (bead data read live)" : "";
     const report = (code: string, severity: "error" | "warning", message: string, ids?: string[]): void =>
-      void diagnostics.push(diagnostic(code, severity, `${message}${live}`, r.path, { line: r.line, ids }));
-    const resolved = resolveTarget(r.target, views.get(change).set.units, architecture, viewFor(change), report);
-    relationships.push(resolved === undefined ? r : { ...r, resolved });
+      void reports.push(diagnostic(code, severity, `${message}${live}`, r.path, { line: r.line, ids }));
+    const key = resolveTarget(r.target, views.get(change).set.units, architecture, viewFor(change), report);
+    return { resolved: key === undefined ? r : { ...r, resolved: key }, reports };
+  };
+
+  // Each relationship in the view it belongs to: an overlay's in its change,
+  // everything else in accepted architecture.
+  const relationships: ResolvedRelationship[] = [];
+  const acceptedReports = new Map<Relationship, Diagnostic[]>();
+  for (const r of all) {
+    const { resolved, reports } = resolveIn(r, sourceChange(r));
+    relationships.push(resolved);
+    diagnostics.push(...reports);
+    if (sourceChange(r) === undefined) acceptedReports.set(r, reports);
+  }
+
+  // An accepted document the change does not replace, and every source and
+  // test file, also take part in the change's view: a citation that holds in
+  // accepted architecture can break inside a change that removes or renames
+  // what it cites. Those relationships are resolved in each change's view
+  // too, and what breaks only there is reported for that change.
+  const perChange = new Map<string, ResolvedRelationship[]>();
+  for (const change of [...architecture.overlays.keys()].sort()) {
+    const replaced = new Set([...views.get(change).replacements.values()].flatMap((rep) => (rep.accepted === undefined ? [] : [rep.accepted.path])));
+    const inView: ResolvedRelationship[] = [];
+    for (const r of all) {
+      if (r.source.kind === "bead") continue;
+      const own = sourceChange(r);
+      if (own !== undefined) {
+        if (own === change) inView.push(relationships[all.indexOf(r)]!);
+        continue;
+      }
+      if (r.source.kind === "unit" && replaced.has(r.path)) continue;
+      const { resolved, reports } = resolveIn(r, change);
+      inView.push(resolved);
+      const before = new Set((acceptedReports.get(r) ?? []).map((d) => `${d.code}\0${d.message}`));
+      for (const d of reports) {
+        if (!before.has(`${d.code}\0${d.message}`)) diagnostics.push({ ...d, message: `in change '${change}': ${d.message}` });
+      }
+    }
+    perChange.set(change, inView);
   }
 
   const byTarget = new Map<string, ResolvedRelationship[]>();
@@ -94,7 +139,13 @@ export function buildReferenceIndex(inputs: ReferenceInputs): ReferenceIndex {
   }
   const beads: ReferenceIndex["coverage"]["beads"] =
     inputs.beads.kind === "ok" ? { kind: "ok", count: inputs.beads.beads.length } : { kind: inputs.beads.kind, reason: inputs.beads.reason };
-  return { relationships, byTarget, diagnostics, coverage: { code: inputs.code.coverage, beads } };
+  return {
+    relationships,
+    byTarget,
+    relationshipsIn: (change?: string) => (change === undefined ? relationships.filter((r) => sourceChange(r) === undefined) : (perChange.get(change) ?? [])),
+    diagnostics,
+    coverage: { code: inputs.code.coverage, beads },
+  };
 }
 
 type Report = (code: string, severity: "error" | "warning", message: string, ids?: string[]) => void;
@@ -142,6 +193,9 @@ function resolveTarget(target: CitationTarget, units: Map<string, Unit>, archite
     case "pending":
       report("pending-spec-reference", "warning", `${cited} is provided only by active change '${r.change}'; it is pending until that change is archived`);
       return r.requirement !== undefined ? key(r.requirement.capability, r.requirement.slug) : r.capability !== undefined ? key(r.capability.path) : undefined;
+    case "ambiguous":
+      report("ambiguous-spec-reference", "warning", `${cited} is provided differently by active changes ${r.changes.map((c) => `'${c}'`).join(" and ")}; it resolves once one of them is archived`);
+      return undefined;
     case "removed-by-change":
       report("spec-removed-by-change", "error", `${cited} names '${r.name}', which change '${r.change}' removes`);
       return undefined;

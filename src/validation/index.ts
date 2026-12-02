@@ -99,6 +99,8 @@ const ACTIONS: Record<string, string> = {
   "spec-slug-collision": "Rename one requirement so their slugs differ.",
   "duplicate-requirement": "Give each requirement a unique name.",
   "delta-conflict": "Fix the delta so it applies to the current specs.",
+  "delta-out-of-sync": "Synchronize the change's specs again, or make the delta match the synchronized requirement.",
+  "ambiguous-spec-reference": "Archive one of the changes first, or make their requirements agree.",
   unreadable: "Make the file readable; until then its content is not checked.",
   "symlink-skipped": "Replace the symbolic link with the file, or move it out of the checked tree.",
   "malformed-config": "Fix openspec/arch.yaml.",

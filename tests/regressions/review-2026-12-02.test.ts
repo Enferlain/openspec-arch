@@ -115,9 +115,9 @@ describe("delta application and spec resolution", () => {
     expect(snapshot.diagnostics[0]?.message).toContain("MODIFIED must use the new name");
   });
 
-  it("reports ADDED of an existing name and RENAMED onto an existing name as conflicts", () => {
+  it("reports RENAMED onto an existing name as a conflict, and an ADDED that differs from the synchronized one as out of sync", () => {
     const snapshot = readSpecs(files("## ADDED Requirements\n### Requirement: A\nAgain.\n\n## RENAMED Requirements\n- FROM: `### Requirement: A`\n- TO: `### Requirement: B`\n"));
-    expect(snapshot.diagnostics.map((d) => d.code)).toEqual(["delta-conflict", "delta-conflict"]);
+    expect(snapshot.diagnostics.map((d) => d.code)).toEqual(["delta-conflict", "delta-out-of-sync"]);
   });
 
   it("checks slug collisions in each change's synchronized specs", () => {

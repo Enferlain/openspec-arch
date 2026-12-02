@@ -178,8 +178,12 @@ export function governingFingerprint(doc: ParsedDocument, unit: Unit, normalizer
   return { value: hash(["governing", content, sortedUnique(unit.requires)]), normalizer };
 }
 
-/** Frontmatter keys that are bookkeeping rather than content. */
-const BOOKKEEPING_KEYS = new Set(["id", "arch-base"]);
+/**
+ * Frontmatter keys left out of a document fingerprint. The document ID is
+ * kept: an overlay's base must notice a document whose identity changed, even
+ * though a governing fingerprint ignores IDs.
+ */
+const BOOKKEEPING_KEYS = new Set(["arch-base"]);
 
 /** A YAML value in canonical form: mappings sorted by key at every level, and no value lost to JSON. */
 function canonicalValue(value: unknown): Canonical {
@@ -218,8 +222,8 @@ function canonicalFrontmatter(frontmatter: Record<string, unknown> | undefined):
 /**
  * The fingerprint of a whole document: every node, explanatory text
  * included. An overlay's `base` uses it, so accepting an overlay never
- * overwrites intervening edits to details (design D6). The document ID and
- * the overlay's own `arch-base` are excluded.
+ * overwrites intervening edits to details (design D6). The document ID is
+ * included; only the overlay's own `arch-base` is excluded.
  */
 export function documentFingerprint(doc: ParsedDocument, normalizer = CURRENT_NORMALIZER): Fingerprint {
   const body = doc.root.children.filter((n) => n.type !== "yaml");

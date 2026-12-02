@@ -81,12 +81,34 @@ export class WorkingTreeSource implements FileSource {
       }
     };
 
+    const link = this.symlinkOnPath(dir);
+    if (link !== undefined) return { files: [], failures: [], skipped: [{ path: link, message: "symbolic link not followed" }] };
     walk(join(this.root, dir), true);
     const byPath = (a: ReadFailure, b: ReadFailure): number => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
     return { files: files.sort(), failures: failures.sort(byPath), skipped: skipped.sort(byPath) };
   }
 
+  /**
+   * The first component of `path` (relative to the root) that is a symbolic
+   * link, if any. Git snapshots store links as links, so the working tree
+   * never follows one either, at any depth.
+   */
+  private symlinkOnPath(path: string): string | undefined {
+    const parts = path.split("/").filter((p) => p !== "" && p !== ".");
+    for (let i = 1; i <= parts.length; i++) {
+      const rel = parts.slice(0, i).join("/");
+      try {
+        if (lstatSync(join(this.root, rel)).isSymbolicLink()) return rel;
+      } catch {
+        return undefined;
+      }
+    }
+    return undefined;
+  }
+
   read(path: string): ReadResult {
+    const link = this.symlinkOnPath(path);
+    if (link !== undefined) return { kind: "error", message: link === path ? "symbolic link not followed" : `'${link}' is a symbolic link; not followed` };
     try {
       return { kind: "ok", text: readFileSync(join(this.root, path), "utf8") };
     } catch (error) {

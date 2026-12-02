@@ -132,11 +132,13 @@ describe("document fingerprints", () => {
     expect(documentFingerprint(doc("- rule", "One.")).value).not.toBe(documentFingerprint(doc("- rule", "Two.")).value);
   });
 
-  it("ignore the document ID and an overlay's arch-base", () => {
+  it("ignore an overlay's arch-base but include the document ID", () => {
     const text = doc("- rule").source;
     const a = parseDocument("x", "x", { kind: "accepted" }, text);
-    const b = parseDocument("x", "x", { kind: "accepted" }, text.replace("id: a\n", "id: z\narch-base: sha256:123\n"));
-    expect(documentFingerprint(a).value).toBe(documentFingerprint(b).value);
+    const based = parseDocument("x", "x", { kind: "accepted" }, text.replace("id: a\n", "id: a\narch-base: sha256:123\n"));
+    const renamed = parseDocument("x", "x", { kind: "accepted" }, text.replace("id: a\n", "id: z\n"));
+    expect(documentFingerprint(based).value).toBe(documentFingerprint(a).value);
+    expect(documentFingerprint(renamed).value).not.toBe(documentFingerprint(a).value);
   });
 
   it("ignore the key order of nested frontmatter mappings, and keep NaN and dates distinct from null", () => {
