@@ -1,5 +1,5 @@
 import { parseArgs } from "node:util";
-import { computeFreshness, OUTCOMES, type Outcome } from "../../freshness/index.js";
+import { computeFreshness, lockRecord, OUTCOMES, reviewPath, triagePath, type Outcome } from "../../freshness/index.js";
 import { detectReviewer, presentReview, presentTriage, recordReview, recordTriage, type RecordResult } from "../../freshness/review.js";
 import { findProjectRoot, loadProject, type Project } from "../../model/project.js";
 import { ExitCode } from "../exit-codes.js";
@@ -15,6 +15,30 @@ async function open(io: Io, name: string): Promise<Project | undefined> {
   // Freshness needs no bead data except to list related beads; read them when available.
   return loadProject(root, { env: io.env });
 }
+
+/**
+ * Run a recording with the record locked before the project is loaded, so
+ * the fingerprints checked against the token are read under the lock and
+ * nothing can change between that check and the write except by an edit
+ * made after it (which leaves the new record suspect, as any later edit does).
+ */
+async function recordLocked(io: Io, name: string, record: string, run: (project: Project) => RecordResult | ExitCode): Promise<RecordResult | ExitCode> {
+  const root = findProjectRoot(io.cwd);
+  if (root === undefined) {
+    io.stderr.write(`openspec-arch ${name}: no OpenSpec project (openspec/ directory) found here or above\n`);
+    return ExitCode.Usage;
+  }
+  const lock = lockRecord(root, record);
+  if ("locked" in lock) return { kind: "refused", reason: `another write holds '${lock.locked}'; try again, or remove the file if no openspec-arch is running` };
+  try {
+    return run(await loadProject(root, { env: io.env }));
+  } finally {
+    lock.release();
+  }
+}
+
+/** Changes that have architecture overlays, spec deltas, or both. */
+const isActiveChange = (project: Project, change: string): boolean => project.architecture.overlays.has(change) || project.specs.deltas.has(change);
 
 const indent = (text: string, by = "      "): string[] => text.split("\n").map((l) => `${by}${l}`);
 
@@ -77,35 +101,49 @@ export const reviewCommand: Command = {
       io.stderr.write(`openspec-arch review: --outcome must be one of ${OUTCOMES.join(", ")}\n`);
       return ExitCode.Usage;
     }
-    const project = await open(io, "review");
-    if (project === undefined) return ExitCode.Usage;
     const change = values.change;
-    if (change !== undefined && !project.architecture.overlays.has(change)) {
-      io.stderr.write(`openspec-arch review: change '${change}' has no architecture overlays\n`);
-      return ExitCode.Usage;
-    }
     const again = `openspec-arch review ${shellArg(consumer)}${change === undefined ? "" : ` --change ${shellArg(change)}`}`;
+    const noChange = (project: Project): boolean => {
+      if (change === undefined || isActiveChange(project, change)) return false;
+      io.stderr.write(`openspec-arch review: '${change}' is not an active change with architecture overlays or spec deltas\n`);
+      return true;
+    };
 
     if (recording) {
-      const result = recordReview(project, {
-        consumer,
-        ...(change === undefined ? {} : { change }),
-        dependencies: values.dependency ?? [],
-        outcome: values.outcome as Outcome,
-        reason: values.reason!,
-        ...(values.obligation === undefined ? {} : { obligation: values.obligation }),
-        reviewer: detectReviewer(io.env, project.root, process.stdin.isTTY === true),
-        expect: values.expect!,
-      });
-      return reportResult(io, result, again, values.json === true);
+      const result = await recordLocked(io, "review", reviewPath(consumer, change), (project) =>
+        noChange(project)
+          ? ExitCode.Usage
+          : recordReview(project, {
+              consumer,
+              ...(change === undefined ? {} : { change }),
+              dependencies: values.dependency ?? [],
+              outcome: values.outcome as Outcome,
+              reason: values.reason!,
+              ...(values.obligation === undefined ? {} : { obligation: values.obligation }),
+              reviewer: detectReviewer(io.env, project.root, process.stdin.isTTY === true),
+              expect: values.expect!,
+              lockHeld: true,
+            }),
+      );
+      return typeof result === "object" ? reportResult(io, result, again, values.json === true) : result;
     }
+
+    const project = await open(io, "review");
+    if (project === undefined) return ExitCode.Usage;
+    if (noChange(project)) return ExitCode.Usage;
 
     const presented = presentReview(project, computeFreshness(project), consumer, change);
     if (presented.items.length === 0) {
-      io.stderr.write(`openspec-arch review: '${consumer}' has no governing dependencies${change === undefined ? "" : ` in change '${change}'`}\n`);
+      // In a change, an accepted consumer whose dependencies the change leaves alone is reviewed as accepted.
+      const accepted = change !== undefined && presentReview(project, computeFreshness(project), consumer).items.length > 0;
+      io.stderr.write(
+        accepted
+          ? `openspec-arch review: change '${change}' changes nothing '${consumer}' depends on; review it without --change\n`
+          : `openspec-arch review: '${consumer}' has no governing dependencies${change === undefined ? "" : ` in change '${change}'`}\n`,
+      );
       return ExitCode.Findings;
     }
-    const lines = [`Review of ${consumer}${change === undefined ? "" : ` (proposed in ${change})`}. Record: ${presented.recordPath}`, ""];
+    const lines = [`Review of ${consumer}${change === undefined ? "" : ` in change ${change}`}. Record: ${presented.recordPath}`, ""];
     for (const item of presented.items) {
       const why = item.status === "suspect" ? ` (${[item.dependencyChanged === true ? "dependency changed" : "", item.consumerChanged === true ? "consumer changed" : ""].filter((x) => x !== "").join(", ")})` : "";
       const extra = item.status === "deferred" ? ` (deferred to ${item.record?.obligation})` : item.principle ? " (principle)" : "";
@@ -161,8 +199,6 @@ export const triageCommand: Command = {
       io.stderr.write("openspec-arch triage: recording needs exactly one of --affected/--none, plus --reason and --expect\n");
       return ExitCode.Usage;
     }
-    const project = await open(io, "triage");
-    if (project === undefined) return ExitCode.Usage;
     const again = `openspec-arch triage ${shellArg(principle)}`;
     if (recording) {
       // Commas separate consumers, except inside a `file:` path; --affected can also be repeated.
@@ -174,15 +210,20 @@ export const triageCommand: Command = {
         io.stderr.write("openspec-arch triage: --affected names no consumer; use --none to record that none is affected\n");
         return ExitCode.Usage;
       }
-      const result = recordTriage(project, {
-        principle,
-        affected,
-        reason: values.reason!,
-        reviewer: detectReviewer(io.env, project.root, process.stdin.isTTY === true),
-        expect: values.expect!,
-      });
-      return reportResult(io, result, again, values.json === true);
+      const result = await recordLocked(io, "triage", triagePath(principle), (project) =>
+        recordTriage(project, {
+          principle,
+          affected,
+          reason: values.reason!,
+          reviewer: detectReviewer(io.env, project.root, process.stdin.isTTY === true),
+          expect: values.expect!,
+          lockHeld: true,
+        }),
+      );
+      return typeof result === "object" ? reportResult(io, result, again, values.json === true) : result;
     }
+    const project = await open(io, "triage");
+    if (project === undefined) return ExitCode.Usage;
     const presented = presentTriage(project, computeFreshness(project), principle);
     const lines =
       presented.obligation === undefined

@@ -189,6 +189,8 @@ export interface RecordRequest {
   reviewer: Reviewer;
   expect: string;
   now?: Date;
+  /** The caller holds the record's lock (see `lockRecord`), taken before the project was loaded. */
+  lockHeld?: boolean;
 }
 
 export type RecordResult = { kind: "recorded"; path: string; dependencies: string[] } | { kind: "stale" } | { kind: "refused"; reason: string };
@@ -246,7 +248,7 @@ export function recordReview(project: Project, request: RecordRequest): RecordRe
     if (request.outcome === "deferred") entry.obligation = request.obligation!;
     record.dependencies.set(item.dependency, entry);
   }
-  const written = writeRecord(project.root, path, serializeReview(record), state);
+  const written = writeRecord(project.root, path, serializeReview(record), state, { held: request.lockHeld === true });
   return written === "written" ? { kind: "recorded", path, dependencies: chosen.map((c) => c.dependency) } : notWritten(written);
 }
 
@@ -286,7 +288,7 @@ export function presentTriage(project: Project, report: FreshnessReport, princip
 
 export function recordTriage(
   project: Project,
-  request: { principle: string; affected: string[]; reason: string; reviewer: Reviewer; expect: string; now?: Date },
+  request: { principle: string; affected: string[]; reason: string; reviewer: Reviewer; expect: string; now?: Date; lockHeld?: boolean },
 ): RecordResult {
   const path = triagePath(request.principle);
   const report = computeFreshness(project);
@@ -309,6 +311,6 @@ export function recordTriage(
     at: (request.now ?? new Date()).toISOString().replace(/\.\d{3}Z$/, "Z"),
     ...(commit === undefined ? {} : { commit }),
   });
-  const written = writeRecord(project.root, path, content, state);
+  const written = writeRecord(project.root, path, content, state, { held: request.lockHeld === true });
   return written === "written" ? { kind: "recorded", path, dependencies: request.affected } : notWritten(written);
 }

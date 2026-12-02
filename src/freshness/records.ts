@@ -312,12 +312,11 @@ export type WriteResult = "written" | "stale" | { locked: string };
 const LOCK_WAIT_MS = 5000;
 
 /**
- * Write a record atomically, refusing if the file is no longer in the state
- * the caller based its content on. Writers of the same record are serialized
- * by a lock file, so the check and the replacement happen as one step and a
- * concurrent review can never be overwritten by one built from older data.
+ * Lock a record against other writers. Held across loading, checking and
+ * writing, it makes recording one step: nothing another writer does can fall
+ * between what the check read and what is written.
  */
-export function writeRecord(root: string, path: string, content: string, expectedState: string, waitMs = LOCK_WAIT_MS): WriteResult {
+export function lockRecord(root: string, path: string, waitMs = LOCK_WAIT_MS): { release(): void } | { locked: string } {
   const full = join(root, path);
   mkdirSync(dirname(full), { recursive: true });
   const lock = `${full}.lock`;
@@ -325,13 +324,25 @@ export function writeRecord(root: string, path: string, content: string, expecte
   for (;;) {
     try {
       closeSync(openSync(lock, "wx"));
-      break;
+      return { release: () => rmSync(lock, { force: true }) };
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
       if (Date.now() > deadline) return { locked: `${path}.lock` };
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
     }
   }
+}
+
+/**
+ * Write a record atomically, refusing if the file is no longer in the state
+ * the caller based its content on. Takes the record's lock unless the caller
+ * holds it already, so the check and the replacement happen as one step and a
+ * concurrent review can never be overwritten by one built from older data.
+ */
+export function writeRecord(root: string, path: string, content: string, expectedState: string, options: { waitMs?: number; held?: boolean } = {}): WriteResult {
+  const full = join(root, path);
+  const lock = options.held === true ? { release: () => undefined } : lockRecord(root, path, options.waitMs);
+  if ("locked" in lock) return lock;
   try {
     if (fileState(root, path) !== expectedState) return "stale";
     const temp = `${full}.${process.pid}.tmp`;
@@ -344,6 +355,6 @@ export function writeRecord(root: string, path: string, content: string, expecte
     }
     return "written";
   } finally {
-    rmSync(lock, { force: true });
+    lock.release();
   }
 }

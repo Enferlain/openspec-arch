@@ -64,7 +64,7 @@ shows each of `b`'s governing dependencies with its status, where `b` cites it, 
 openspec-arch review b --outcome unchanged --reason "b's rule holds as written" --expect <token>
 ```
 
-records the review in `openspec/.arch/reviews/b.yaml`. If anything changed between showing and recording (either side's fingerprint, or the record file), the write is refused and you're told to review again. Writes to the same record are serialized, and each is checked against the file as it was read, so concurrent reviews (by several agents, say) never overwrite one another; the later one is refused and done again. Without `--dependency <id>`, every open relationship of the consumer is recorded.
+records the review in `openspec/.arch/reviews/b.yaml`. If anything changed between showing and recording (either side's fingerprint, or the record file), the write is refused and you're told to review again. Recording locks the record file first, then reads the project and checks the token, then writes. So the fingerprints checked are the ones on disk while no other writer can touch the record. Concurrent reviews (by several agents, say) never overwrite one another: the later one waits, sees the changed record, and is refused. An edit made after the check is an ordinary later edit; the new record holds the fingerprints that were shown, so that edit makes the relationship suspect again. Without `--dependency <id>`, every open relationship of the consumer is recorded.
 
 Outcomes:
 - `revised`: the consumer was changed to fit;
@@ -134,6 +134,8 @@ Each active change, whether it has architecture overlays, spec deltas or both, i
 ```sh
 openspec-arch review b --change my-change
 ```
+
+This works for changes with only spec deltas too. If the change leaves everything `b` depends on alone, there's nothing to review in it, and you're told to review `b` without `--change`.
 
 Until the change has its own record, the accepted record applies, so an overlay that leaves a unit's governing text alone keeps that unit current. An inherited relationship whose state in the change is the same as in accepted architecture is reported once, as accepted.
 

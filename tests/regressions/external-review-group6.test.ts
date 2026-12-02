@@ -35,8 +35,9 @@ const SPEC = (text: string) =>
 const run = async (args: string[]) => {
   const { main } = await import("../../src/cli/index.js");
   let out = "";
-  const code = await main(args, { stdout: { write: (t) => void (out += t) }, stderr: { write: () => undefined }, cwd: repo.root, env: { ...process.env, OPENSPEC_ARCH_REVIEWER: "human:t" } });
-  return { code, out };
+  let err = "";
+  const code = await main(args, { stdout: { write: (t) => void (out += t) }, stderr: { write: (t) => void (err += t) }, cwd: repo.root, env: { ...process.env, OPENSPEC_ARCH_REVIEWER: "human:t" } });
+  return { code, out, err };
 };
 
 describe("external review of group 6", () => {
@@ -110,7 +111,7 @@ describe("external review of group 6", () => {
       repo = createTestRepo({ "openspec/config.yaml": "schema: spec-driven\n" });
       const path = "openspec/.arch/reviews/b.yaml";
       repo.write({ [`${path}.lock`]: "" });
-      expect(writeRecord(repo.root, path, "x", "absent", 50)).toEqual({ locked: `${path}.lock` });
+      expect(writeRecord(repo.root, path, "x", "absent", { waitMs: 50 })).toEqual({ locked: `${path}.lock` });
     });
   });
 
@@ -147,5 +148,45 @@ describe("external review of group 6", () => {
     const cycles = findCycles(edges);
     expect(cycles).toHaveLength(1);
     expect(cycles[0]).toHaveLength(50001);
+  });
+
+  describe("follow-up", () => {
+    const SPEC_ONLY = {
+      "openspec/config.yaml": "schema: spec-driven\n",
+      "openspec/specs/export/spec.md": SPEC("stream"),
+      "openspec/architecture/a.md": doc("a", "- A."),
+      "openspec/architecture/b.md": doc("b", "- Follows §spec:export/stream and §a."),
+    };
+    const MODIFIED = "## MODIFIED Requirements\n\n### Requirement: Stream\nThe system SHALL stream faster.\n\n#### Scenario: s\n- **WHEN** x\n- **THEN** y\n";
+
+    it("1. review --change presents and records a review in a spec-only change", async () => {
+      repo = createTestRepo(SPEC_ONLY);
+      await review("b");
+      repo.write({ "openspec/changes/c/specs/export/spec.md": MODIFIED });
+      const shown = JSON.parse((await run(["review", "b", "--change", "c", "--json"])).out) as { token: string; items: { dependency: string; status: string }[] };
+      expect(shown.items.map((i) => `${i.dependency}:${i.status}`)).toEqual(["spec:export/stream:suspect"]);
+      const recorded = await run(["review", "b", "--change", "c", "--outcome", "unchanged", "--reason", "holds", "--expect", shown.token]);
+      expect(recorded.code).toBe(0);
+      expect(repo.read("openspec/changes/c/.arch/reviews/b.yaml")).toContain("spec:export/stream:");
+      expect(await statuses("c")).toEqual(["b→spec:export/stream:current"]);
+      // Recording took and released the record's lock.
+      expect(() => repo.read("openspec/changes/c/.arch/reviews/b.yaml.lock")).toThrow();
+    });
+
+    it("2. review --change on a consumer the change does not affect points to the accepted review", async () => {
+      repo = createTestRepo({ ...SPEC_ONLY, "openspec/changes/c/specs/other/spec.md": "## ADDED Requirements\n\n### Requirement: X\nThe system SHALL x.\n\n#### Scenario: s\n- **WHEN** x\n- **THEN** y\n" });
+      const r = await run(["review", "b", "--change", "c"]);
+      expect(r.err).toContain("change 'c' changes nothing 'b' depends on; review it without --change");
+      expect((await run(["review", "b", "--change", "nope"])).err).toContain("'nope' is not an active change");
+    });
+
+    it("3. a triage is recorded through the CLI under the record's lock", async () => {
+      repo = createTestRepo({ "openspec/config.yaml": "schema: spec-driven\n", "openspec/arch.yaml": "principles: [p]\n", "openspec/architecture/p.md": doc("p", "- P1."), "openspec/architecture/b.md": doc("b", "- Follows §p.") });
+      await review("b");
+      repo.write({ "openspec/architecture/p.md": doc("p", "- P2.") });
+      const shown = JSON.parse((await run(["triage", "p", "--json"])).out) as { token: string };
+      expect((await run(["triage", "p", "--affected", "b", "--reason", "r", "--expect", shown.token])).code).toBe(0);
+      expect(await statuses()).toEqual(["b→p:suspect"]);
+    });
   });
 });
