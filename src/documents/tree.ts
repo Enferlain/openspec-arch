@@ -50,17 +50,32 @@ export function buildDocumentSet(documents: ParsedDocument[]): DocumentSet {
   // Area index documents by directory.
   const indexByDir = new Map<string, ParsedDocument>();
   for (const doc of sorted) {
-    if (doc.document !== undefined && basename(doc.relPath) === "index.md") indexByDir.set(dirname(doc.relPath), doc);
+    if (basename(doc.relPath) !== "index.md") continue;
+    if (doc.document !== undefined) {
+      indexByDir.set(dirname(doc.relPath), doc);
+    } else {
+      const dir = dirname(doc.relPath);
+      diagnostics.push(
+        diagnostic(
+          "area-index-without-id",
+          "warning",
+          `'${doc.path}' has no valid ID, so it cannot be the parent of the documents in ${dir === "" ? "the architecture root" : `'${dir}/'`}`,
+          doc.path,
+          { line: 1 },
+        ),
+      );
+    }
   }
 
   const parents = new Map<string, string>();
   for (const doc of sorted) {
     if (doc.document !== undefined) {
       const area = areaDocumentFor(doc.relPath, indexByDir);
-      if (area?.document !== undefined) parents.set(doc.document.id, area.document.id);
+      if (area?.document !== undefined && area.document.id !== doc.document.id) parents.set(doc.document.id, area.document.id);
     }
     for (const section of doc.sections) {
-      if (section.parentId !== undefined) parents.set(section.id, section.parentId);
+      // A unit is never its own parent, even when a duplicate ID makes it look so (already an error).
+      if (section.parentId !== undefined && section.parentId !== section.id) parents.set(section.id, section.parentId);
     }
   }
 

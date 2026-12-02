@@ -78,23 +78,29 @@ const TOP_LEVEL = /^##\s+/;
 
 const stripClosing = (title: string): string => title.replace(/[ \t]+#+[ \t]*$/, "").trim();
 
-/** Lines inside fenced code blocks (``` or ~~~), including the fence lines. */
+/**
+ * Lines inside fenced code blocks, including the fence lines. Mirrors
+ * OpenSpec 2.2.0's `buildCodeFenceMask`: any indentation, a backtick opener
+ * whose info string contains a backtick is inline code rather than a fence,
+ * and a closing fence has nothing after it.
+ */
 function fenceMask(lines: string[]): boolean[] {
   const mask: boolean[] = [];
-  let open: string | undefined;
+  let open: { marker: string; length: number } | undefined;
   for (const line of lines) {
-    const fence = /^\s{0,3}(`{3,}|~{3,})/.exec(line);
     if (open === undefined) {
-      if (fence !== null) {
-        open = fence[1]!;
+      const m = /^\s*(`{3,}|~{3,})(.*)/.exec(line);
+      if (m !== null && !(m[1]![0] === "`" && m[2]!.includes("`"))) {
+        open = { marker: m[1]![0]!, length: m[1]!.length };
         mask.push(true);
       } else {
         mask.push(false);
       }
-    } else {
-      mask.push(true);
-      if (fence !== null && fence[1]![0] === open[0] && fence[1]!.length >= open.length && line.trim() === fence[1]) open = undefined;
+      continue;
     }
+    mask.push(true);
+    const close = /^\s*(`{3,}|~{3,})\s*$/.exec(line);
+    if (close !== null && close[1]![0] === open.marker && close[1]!.length >= open.length) open = undefined;
   }
   return mask;
 }
@@ -123,8 +129,9 @@ function blocksIn(lines: string[], mask: boolean[], from: number, to: number): B
   return blocks;
 }
 
+/** Normalize like OpenSpec: strip a UTF-8 BOM and convert CRLF/CR line endings. */
 function splitLines(text: string): string[] {
-  return text.replace(/\r\n?/g, "\n").split("\n");
+  return text.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n").split("\n");
 }
 
 export function parseMainSpec(capability: string, path: string, text: string): { capability: Capability; diagnostics: Diagnostic[] } {
@@ -226,12 +233,15 @@ export function applyDeltas(
       cap = { path: delta.capability, requirements: new Map() };
       specs.set(delta.capability, cap);
     }
-    const missing = (name: string, op: string): void =>
-      void diagnostics.push(diagnostic("delta-target-missing", "warning", `${op} names '${name}', which '${delta.capability}' does not have`, delta.path));
+    const conflict = (message: string): void => void diagnostics.push(diagnostic("delta-conflict", "error", message, delta.path));
     for (const pair of delta.renamed) {
       const req = cap.requirements.get(pair.from);
       if (req === undefined) {
-        missing(pair.from, "RENAMED");
+        conflict(`RENAMED names '${pair.from}', which '${delta.capability}' does not have`);
+        continue;
+      }
+      if (cap.requirements.has(pair.to)) {
+        conflict(`RENAMED target '${pair.to}' already exists in '${delta.capability}'`);
         continue;
       }
       cap.requirements.delete(pair.from);
@@ -239,16 +249,25 @@ export function applyDeltas(
       renamed.set(delta.capability, [...(renamed.get(delta.capability) ?? []), pair]);
     }
     for (const name of delta.removed) {
-      if (!cap.requirements.delete(name)) missing(name, "REMOVED");
+      if (!cap.requirements.delete(name)) conflict(`REMOVED names '${name}', which '${delta.capability}' does not have`);
       const set = removed.get(delta.capability) ?? new Set<string>();
       set.add(name);
       removed.set(delta.capability, set);
     }
     for (const req of delta.modified) {
-      if (!cap.requirements.has(req.name)) missing(req.name, "MODIFIED");
+      if (!cap.requirements.has(req.name)) {
+        conflict(`MODIFIED names '${req.name}', which '${delta.capability}' does not have${delta.renamed.some((r) => r.from === req.name) ? " (after RENAMED, MODIFIED must use the new name)" : ""}`);
+        continue;
+      }
       cap.requirements.set(req.name, req);
     }
-    for (const req of delta.added) cap.requirements.set(req.name, req);
+    for (const req of delta.added) {
+      if (cap.requirements.has(req.name)) {
+        conflict(`ADDED names '${req.name}', which '${delta.capability}' already has`);
+        continue;
+      }
+      cap.requirements.set(req.name, req);
+    }
   }
   return { specs, removed, renamed, diagnostics };
 }
@@ -321,5 +340,14 @@ export function readSpecs(source: FileSource): SpecSnapshot {
   }
   archivedRenames.sort((a, b) => (a.archive < b.archive ? -1 : a.archive > b.archive ? 1 : 0));
   diagnostics.push(...slugCollisions(main));
+  // Each change's deltas must apply cleanly, and its synchronized specs must
+  // keep slugs unique; collisions already present in the main specs are
+  // reported once, above.
+  const mainCollisions = new Set(slugCollisions(main).map((d) => d.message));
+  for (const [, list] of [...deltas].sort(([a], [b]) => (a < b ? -1 : 1))) {
+    const applied = applyDeltas(main, list);
+    diagnostics.push(...applied.diagnostics);
+    diagnostics.push(...slugCollisions(applied.specs).filter((d) => !mainCollisions.has(d.message)));
+  }
   return { main, deltas, archivedRenames, unread, diagnostics };
 }

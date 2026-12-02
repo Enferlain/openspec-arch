@@ -65,6 +65,9 @@ export function readArchitecture(source: FileSource): ArchitectureSnapshot {
   const diagnostics: Diagnostic[] = unread.map((f) =>
     diagnostic("unreadable", "error", `could not read '${f.path}': ${f.message}; its content was not checked`, f.path),
   );
+  for (const f of discovery.skipped) {
+    diagnostics.push(diagnostic("symlink-skipped", "warning", `'${f.path}' is a symbolic link and was not followed; its content was not checked`, f.path));
+  }
   for (const set of [acceptedSet, ...overlays.values()]) diagnostics.push(...registryConflicts(set, registry));
 
   return { accepted: acceptedSet, overlays, registry, unread, diagnostics };

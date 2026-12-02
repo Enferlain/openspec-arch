@@ -1,6 +1,6 @@
 import { parseArgs } from "node:util";
 import { findProjectRoot, loadProject } from "../../model/project.js";
-import { resolveId, resolveSpecRef, specView, type RelationshipKind, type ResolvedRelationship } from "../../references/index.js";
+import { resolveId, resolveSpecRef, specView, targetKey, type RelationshipKind, type ResolvedRelationship } from "../../references/index.js";
 import { ExitCode } from "../exit-codes.js";
 import { emit } from "../output.js";
 import type { Command } from "../types.js";
@@ -59,13 +59,30 @@ export const impactCommand: Command = {
         key = unit.id;
         location = `${unit.path}:${unit.heading?.line ?? 1}`;
         what = `${unit.id} (${unit.kind}${r.kind === "renamed" ? `, renamed from ${input}` : ""})`;
+      } else if (r.kind === "removed") {
+        what = `${input} (removed: ${r.removed.reason}${r.removed.see === undefined ? "" : `; replaced by ${r.removed.see}`})`;
       } else {
-        what = `${input} (${r.kind === "removed" ? "removed" : "not declared"})`;
+        // Declared only in a change's overlay: proposed, not accepted.
+        const proposals = [...project.architecture.overlays].flatMap(([change, set]) => {
+          const unit = set.units.get(input);
+          return unit === undefined ? [] : [{ change, unit }];
+        });
+        if (proposals.length > 0) {
+          key = input;
+          location = proposals.map((p) => `${p.unit.path}:${p.unit.heading?.line ?? 1}`).join(", ");
+          what = `${input} (proposed in ${proposals.map((p) => p.change).join(", ")}; not accepted)`;
+        } else {
+          what = `${input} (not declared)`;
+        }
       }
     }
 
     const rels = key === undefined ? [] : (project.references.byTarget.get(key) ?? []);
     const groups = KIND_ORDER.map((kind) => ({ kind, items: rels.filter((r) => r.kind === kind) })).filter((g) => g.items.length > 0);
+    // Citations of exactly what was asked for that do not resolve (removed,
+    // unknown, or proposed-only IDs cited from accepted text).
+    const unresolved = project.references.relationships.filter((r) => r.resolved === undefined && targetKey(r.target) === input);
+    if (unresolved.length > 0) groups.push({ kind: "unresolved" as RelationshipKind, items: unresolved });
     const coverage = project.references.coverage;
     const beadsLine =
       coverage.beads.kind === "ok" ? `${coverage.beads.count} beads read live` : `beads not checked (${coverage.beads.reason})`;
@@ -85,13 +102,13 @@ export const impactCommand: Command = {
           target: key ?? null,
           query: input,
           location: location ?? null,
-          relationships: groups.flatMap((g) => g.items.map((r) => ({ kind: r.kind, source: r.source, path: r.path, line: r.line }))),
+          relationships: groups.flatMap((g) => g.items.map((r) => ({ kind: g.kind, source: r.source, path: r.path, line: r.line, resolved: r.resolved !== undefined }))),
           coverage,
         },
         text: lines.join("\n"),
       },
       json,
     );
-    return key === undefined ? ExitCode.Findings : ExitCode.Ok;
+    return key === undefined || unresolved.length > 0 ? ExitCode.Findings : ExitCode.Ok;
   },
 };

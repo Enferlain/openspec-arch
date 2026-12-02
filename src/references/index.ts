@@ -4,6 +4,7 @@
 import { diagnostic, type Diagnostic } from "../diagnostics.js";
 import type { ArchitectureSnapshot } from "../documents/index.js";
 import type { Unit } from "../documents/parse.js";
+import { resolveRename } from "../documents/registry.js";
 import type { SpecSnapshot } from "../integrations/openspec/specs.js";
 import type { BeadsRead } from "../integrations/beads/index.js";
 import { formatTarget, type CitationTarget } from "./citations.js";
@@ -54,10 +55,14 @@ export function buildReferenceIndex(inputs: ReferenceInputs): ReferenceIndex {
   const all: Relationship[] = [];
 
   const docs = [...architecture.accepted.documents, ...[...architecture.overlays.values()].flatMap((s) => s.documents)];
+  const canonical = (id: string): string => {
+    const r = resolveRename(architecture.registry, id);
+    return r.kind === "renamed" ? r.id : id;
+  };
   for (const doc of docs) {
     const rels = documentRelationships(doc);
     all.push(...rels);
-    diagnostics.push(...requiresDiagnostics(doc, rels));
+    diagnostics.push(...requiresDiagnostics(doc, rels, canonical));
   }
   all.push(...inputs.code.relationships);
   if (inputs.beads.kind === "ok") all.push(...beadRelationships(inputs.beads.beads));

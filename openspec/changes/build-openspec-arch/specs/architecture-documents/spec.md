@@ -72,7 +72,7 @@ A section's parent SHALL be the document or ID-bearing section that contains it.
 - **THEN** its parent is `iro`, its citations still resolve, and validation warns that its prefix names `runstate`
 
 ### Requirement: Governing parts
-A `What holds` heading at any level SHALL mark governing content, extending from that heading to the next heading of the same or higher level. A document-level `What holds` governs the document; one inside an ID-bearing section governs that section. Text outside `What holds` SHALL be explanatory. An ID-bearing section inside a `What holds` SHALL be a validation error, so governing slices never overlap.
+A `What holds` heading at any level SHALL mark governing content, extending from that heading to the next heading of the same or higher level. A document-level `What holds` governs the document; one inside an ID-bearing section governs that section. Text outside `What holds` SHALL be explanatory. An ID-bearing section inside a `What holds`, or a `What holds` inside another, SHALL be a validation error, so governing slices never overlap.
 
 #### Scenario: Section governing slice
 - **WHEN** section `runstate.publication` contains `### What holds` followed by `### Design`

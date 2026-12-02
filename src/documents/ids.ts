@@ -37,8 +37,13 @@ const COMMENT = /^<!--([\s\S]*)-->$/;
  * A comment that does not start with `id:` is not an ID comment.
  */
 export function parseIdComment(html: string): IdCommentParse {
-  const match = COMMENT.exec(html.trim());
-  if (match === null) return { kind: "not-an-id-comment" };
+  const text = html.trim();
+  const match = COMMENT.exec(text);
+  if (match === null) {
+    // `<!-- id: x --> trailing text` is an ID comment gone wrong, not prose.
+    const opened = /^<!--\s*id\s*:/.exec(text);
+    return opened === null ? { kind: "not-an-id-comment" } : { kind: "malformed", reason: "unexpected text after the comment" };
+  }
   const body = (match[1] ?? "").trim();
   if (!/^id\s*:/.test(body)) return { kind: "not-an-id-comment" };
 

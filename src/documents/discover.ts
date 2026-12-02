@@ -15,6 +15,8 @@ export interface Discovery {
   files: ArchitectureFile[];
   /** Directories that could not be listed: their architecture, if any, was not seen. */
   failures: ReadFailure[];
+  /** Entries not followed (symbolic links) under the architecture and change trees. */
+  skipped: ReadFailure[];
 }
 
 /**
@@ -37,5 +39,7 @@ export function discoverArchitectureFiles(source: FileSource): Discovery {
     if (change === "archive") continue;
     files.push({ path, relPath: match[2]!, location: { kind: "overlay", change } });
   }
-  return { files, failures: [...accepted.failures, ...changes.failures] };
+  const inArchitecture = (p: string): boolean => p.startsWith(`${ARCHITECTURE_DIR}/`) || /^openspec\/changes\/[^/]+\/architecture\//.test(p);
+  const skipped = [...accepted.skipped, ...changes.skipped].filter((f) => inArchitecture(f.path));
+  return { files, failures: [...accepted.failures, ...changes.failures], skipped };
 }

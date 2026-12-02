@@ -38,7 +38,12 @@ export function citationsInText(text: string, firstLine = 1): Citation[] {
     for (let i = text.indexOf("\n", scanned); i !== -1 && i < index; i = text.indexOf("\n", i + 1)) line++;
     scanned = index;
     if (match[1] === "\\") continue;
-    const body = match[2]!;
+    let body = match[2]!;
+    // `§spec:` followed by something that is not a valid reference is a
+    // broken spec citation, not a citation of an ID named `spec`.
+    if (body === "spec" && text[index + match[0].length] === ":") {
+      body = `spec:${/^[^\s)\],;]*/.exec(text.slice(index + match[0].length + 1))?.[0] ?? ""}`;
+    }
     const target: CitationTarget = body.startsWith("spec:") ? { kind: "spec", ref: body.slice(5) } : { kind: "id", id: body };
     result.push({ target, raw: `§${body}`, line });
   }

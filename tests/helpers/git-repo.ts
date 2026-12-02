@@ -28,8 +28,16 @@ export interface TestRepo {
   dispose(): void;
 }
 
+/**
+ * The caller's environment minus every `GIT_*` variable. Git hooks set
+ * `GIT_DIR`, `GIT_INDEX_FILE` and others; inherited, they would point the
+ * test repository's commands at the real repository.
+ */
+const withoutGitVariables = (): NodeJS.ProcessEnv =>
+  Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")));
+
 const isolatedEnv = (): NodeJS.ProcessEnv => ({
-  ...process.env,
+  ...withoutGitVariables(),
   GIT_CONFIG_GLOBAL: "/dev/null",
   GIT_CONFIG_NOSYSTEM: "1",
   GIT_AUTHOR_NAME: "Test",

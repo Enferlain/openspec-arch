@@ -73,24 +73,26 @@ export function documentRelationships(doc: ParsedDocument): Relationship[] {
  * declarations): an ID both cited in governing text and listed in `requires`
  * is redundant; a `requires` entry the unit's own text never cites is noted.
  */
-export function requiresDiagnostics(doc: ParsedDocument, relationships: Relationship[]): Diagnostic[] {
+export function requiresDiagnostics(doc: ParsedDocument, relationships: Relationship[], canonical: (id: string) => string = (id) => id): Diagnostic[] {
   const result: Diagnostic[] = [];
+  const key = (r: Relationship): string => (r.target.kind === "id" ? canonical(r.target.id) : targetKey(r.target));
   for (const unit of unitsOf(doc)) {
     const own = relationships.filter((r) => r.source.kind === "unit" && r.source.id === unit.id);
-    const governing = new Set(own.filter((r) => r.kind === "governing").map((r) => targetKey(r.target)));
-    const cited = new Set(own.filter((r) => r.kind === "governing" || r.kind === "supporting").map((r) => targetKey(r.target)));
+    const governing = new Set(own.filter((r) => r.kind === "governing").map(key));
+    const cited = new Set(own.filter((r) => r.kind === "governing" || r.kind === "supporting").map(key));
     const line = unit.heading?.line ?? 1;
-    for (const id of unit.requires) {
+    for (const required of unit.requires) {
+      const id = canonical(required);
       if (governing.has(id)) {
         result.push(
           diagnostic("redundant-requires", "warning", `'${unit.id}' cites §${id} in its governing text and also lists it in 'requires'`, doc.path, {
             line,
-            ids: [unit.id, id],
+            ids: [unit.id, required],
           }),
         );
       } else if (!cited.has(id)) {
         result.push(
-          diagnostic("uncited-requires", "advisory", `'${unit.id}' requires '${id}' but its text never cites it`, doc.path, { line, ids: [unit.id, id] }),
+          diagnostic("uncited-requires", "advisory", `'${unit.id}' requires '${required}' but its text never cites it`, doc.path, { line, ids: [unit.id, required] }),
         );
       }
     }

@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { lstatSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 
 /** Outcome of reading one file. A missing file is not a failure; an unreadable one is. */
@@ -15,6 +15,13 @@ export interface ListResult {
   files: string[];
   /** Directories or entries that could not be inspected. A missing directory is not a failure. */
   failures: ReadFailure[];
+  /**
+   * Entries deliberately not followed, with the reason: symbolic links. Git
+   * snapshots store a link as a link, so following it in the working tree
+   * would make the working tree and the index disagree, and directory links
+   * can loop.
+   */
+  skipped: ReadFailure[];
 }
 
 /**
@@ -37,36 +44,46 @@ const errorMessage = (error: unknown): string => (error instanceof Error ? error
 const isMissing = (error: unknown): boolean =>
   typeof error === "object" && error !== null && "code" in error && (error.code === "ENOENT" || error.code === "ENOTDIR");
 
+/** Directory names a working-tree listing never descends into. */
+const PRUNED = new Set([".git", "node_modules"]);
+
 export class WorkingTreeSource implements FileSource {
   constructor(readonly root: string) {}
 
   list(dir: string): ListResult {
     const files: string[] = [];
     const failures: ReadFailure[] = [];
+    const skipped: ReadFailure[] = [];
     const toRel = (full: string): string => relative(this.root, full).split(sep).join("/");
 
-    const walk = (full: string): void => {
+    const walk = (full: string, isRoot: boolean): void => {
       let names: string[];
       try {
         names = readdirSync(full, { encoding: "utf8" });
       } catch (error) {
-        if (!isMissing(error)) failures.push({ path: toRel(full), message: errorMessage(error) });
+        // Only the requested directory may be absent; a subdirectory that
+        // readdir just reported and then vanished was not checked.
+        if (!(isRoot && isMissing(error))) failures.push({ path: toRel(full), message: errorMessage(error) });
         return;
       }
       for (const name of names) {
+        // Never part of a snapshot: Git's own directory and installed dependencies.
+        if (PRUNED.has(name)) continue;
         const child = join(full, name);
         try {
-          const stat = statSync(child);
-          if (stat.isDirectory()) walk(child);
+          const stat = lstatSync(child);
+          if (stat.isSymbolicLink()) skipped.push({ path: toRel(child), message: "symbolic link not followed" });
+          else if (stat.isDirectory()) walk(child, false);
           else if (stat.isFile()) files.push(toRel(child));
         } catch (error) {
-          if (!isMissing(error)) failures.push({ path: toRel(child), message: errorMessage(error) });
+          failures.push({ path: toRel(child), message: errorMessage(error) });
         }
       }
     };
 
-    walk(join(this.root, dir));
-    return { files: files.sort(), failures: failures.sort((a, b) => (a.path < b.path ? -1 : 1)) };
+    walk(join(this.root, dir), true);
+    const byPath = (a: ReadFailure, b: ReadFailure): number => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
+    return { files: files.sort(), failures: failures.sort(byPath), skipped: skipped.sort(byPath) };
   }
 
   read(path: string): ReadResult {
@@ -92,7 +109,7 @@ export class MemorySource implements FileSource {
   list(dir: string): ListResult {
     const prefix = dir === "" || dir.endsWith("/") ? dir : `${dir}/`;
     const files = [...this.files.keys(), ...this.unreadable.keys()].filter((p) => p.startsWith(prefix)).sort();
-    return { files, failures: [] };
+    return { files, failures: [], skipped: [] };
   }
 
   read(path: string): ReadResult {

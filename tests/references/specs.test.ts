@@ -103,6 +103,7 @@ describe("delta application", () => {
         "openspec/changes/c/specs/export/spec.md": "## REMOVED Requirements\n### Requirement: Missing\n",
       }),
     );
-    expect(applyDeltas(snapshot.main, snapshot.deltas.get("c")!).diagnostics).toMatchObject([{ code: "delta-target-missing" }]);
+    expect(applyDeltas(snapshot.main, snapshot.deltas.get("c")!).diagnostics).toMatchObject([{ code: "delta-conflict", severity: "error" }]);
+    expect(snapshot.diagnostics).toMatchObject([{ code: "delta-conflict" }]);
   });
 });

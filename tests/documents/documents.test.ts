@@ -72,6 +72,7 @@ describe("architecture location", () => {
         { path: "openspec/changes/c1/architecture/runstate.md", relPath: "runstate.md", location: { kind: "overlay", change: "c1" } },
       ],
       failures: [],
+      skipped: [],
     });
   });
 

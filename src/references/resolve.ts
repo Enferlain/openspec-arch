@@ -101,18 +101,21 @@ function lookup(specs: SpecSet, ref: string): { capability: Capability; requirem
   return undefined;
 }
 
-/** Follow rename pairs from a slug to the newest name present in `cap`. */
-function followRenames(cap: Capability, slug: string, pairs: RenamePair[]): Requirement | undefined {
+/**
+ * Follow rename pairs, in the order they happened, from a slug to the newest
+ * name in the chain. The walk never stops early at an intermediate name that
+ * happens to exist now: a later, unrelated requirement may have reused it.
+ */
+function finalName(slug: string, pairs: RenamePair[]): string | undefined {
   let current = slug;
-  const seen = new Set<string>();
+  let name: string | undefined;
+  let position = -1;
   for (;;) {
-    if (seen.has(current)) return undefined;
-    seen.add(current);
-    const next = pairs.filter((p) => requirementSlug(p.from) === current).pop();
-    if (next === undefined) return undefined;
-    const found = cap.requirements.get(next.to);
-    if (found !== undefined) return found;
-    current = requirementSlug(next.to);
+    const next = pairs.findIndex((p, i) => i > position && requirementSlug(p.from) === current);
+    if (next === -1) return name;
+    name = pairs[next]!.to;
+    current = requirementSlug(name);
+    position = next;
   }
 }
 
@@ -126,16 +129,20 @@ export function resolveSpecRef(view: SpecView, ref: string): SpecResolution {
     const slug = hit.slug;
 
     if (view.change !== undefined) {
-      const own = followRenames(cap, slug, view.renamed.get(cap.path) ?? []);
+      const ownFinal = finalName(slug, view.renamed.get(cap.path) ?? []);
+      const own = ownFinal === undefined ? undefined : cap.requirements.get(ownFinal);
       if (own !== undefined) return { kind: "renamed", requirement: own, via: "change", proposed: true };
-      const removedName = [...(view.removed.get(cap.path) ?? [])].find((n) => requirementSlug(n) === slug);
+      // A requirement the change removes, possibly after renaming it.
+      const removedName = [...(view.removed.get(cap.path) ?? [])].find(
+        (n) => requirementSlug(n) === slug || (ownFinal !== undefined && requirementSlug(n) === requirementSlug(ownFinal)),
+      );
       if (removedName !== undefined) return { kind: "removed-by-change", change: view.change, name: removedName };
     }
-    const archived = followRenames(
-      cap,
+    const archivedFinal = finalName(
       slug,
       view.snapshot.archivedRenames.filter((r) => r.capability === cap.path),
     );
+    const archived = archivedFinal === undefined ? undefined : cap.requirements.get(archivedFinal);
     if (archived !== undefined) return { kind: "renamed", requirement: archived, via: "archive", proposed: proposed(archived) };
   }
   if (view.change === undefined) {

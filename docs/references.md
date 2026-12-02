@@ -27,6 +27,10 @@ These are not citations:
 - a `§` escaped as `\§`;
 - a `§` not followed by a valid ID (`§ 12`).
 
+`§spec:` followed by something that isn't a valid reference (`§spec:Bad`) is a broken spec citation, reported as unresolved. It is never read as a citation of an ID named `spec`.
+
+One limitation: Markdown renders `\\§a` (an escaped backslash, then a citation) and `\§a` the same way, so both are read as escaped. A citation therefore can't directly follow a literal backslash; put a space between them.
+
 ## What a citation means depends on where it is
 
 | Where | Relationship | Effect |
@@ -86,6 +90,8 @@ def restore():
 
 - **Citations survive file moves.** The next scan finds them at the new location.
 - **Tests take precedence:** a file matched by both lists counts as a test.
+- **A pattern starting with `!` excludes** what the other patterns in the same list include, for example `!src/generated/**`.
+- **Never scanned as code:** anything under `openspec/` (architecture, specs and changes have their own readers), `.git/`, `node_modules/`, and symbolic links. Matched symbolic links and binary files are listed as skipped in the coverage.
 - **String literals count too.** The scanner doesn't distinguish comments from strings, so exclude fixture files whose strings contain `§` from the globs.
 - **Coverage is reported:** how many files were scanned, and any that couldn't be read.
 
@@ -114,3 +120,7 @@ openspec-arch impact spec:run-state/restoration-keeps-identities --json
 ```
 
 This lists everything that cites the target, grouped by relationship kind, with locations and coverage. Citations of an old, renamed ID are listed under the current ID.
+
+- **A removed ID** is shown with its recorded replacement, and every citation still using it is listed as unresolved.
+- **An ID declared only in a change's overlay** is shown as proposed in that change.
+- **Exit code:** 1 when the target doesn't resolve or anything cites it unresolvably; 0 otherwise.

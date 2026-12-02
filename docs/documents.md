@@ -1,6 +1,6 @@
 # Architecture documents
 
-Accepted architecture lives in `openspec/architecture/` as Markdown. A change proposes new or revised architecture as overlays under `openspec/changes/<change>/architecture/`, at the same relative path as the document it replaces. Markdown anywhere else is not architecture.
+Accepted architecture lives in `openspec/architecture/` as Markdown. Symbolic links in the architecture trees are not followed: each one is reported, and its content isn't checked. A change proposes new or revised architecture as overlays under `openspec/changes/<change>/architecture/`, at the same relative path as the document it replaces. Markdown anywhere else is not architecture.
 
 ## Document IDs
 
@@ -55,6 +55,7 @@ Text about restoration.
 ```
 
 - The comment must be the first thing after the heading. Blank lines may come between them, but no other content.
+- A comment that starts like an ID comment but has stray text after `-->` is an error, not silently ignored.
 - `requires:` is optional, and lists IDs separated by commas.
 - Headings without the comment have no ID and can't be cited on their own.
 - The comment is invisible when Markdown is rendered.
@@ -76,6 +77,8 @@ openspec/architecture/
     index.md            id: runstate        (parent: architecture)
     publication.md      id: runstate.publication (parent: runstate)
 ```
+
+An `index.md` without a valid ID can't be a parent. Its directory's documents attach to the next `index.md` up, and validation warns about it.
 
 A dotted prefix is only a naming convention. If `runstate.publication` is moved into the document `iro`, its parent becomes `iro` and its citations keep working. Validation then warns that the prefix names `runstate`, and suggests `iro.publication`.
 
@@ -110,7 +113,10 @@ How the swap works.
 
 - A `What holds` belongs to the innermost ID-bearing section that contains it. If there is none, it belongs to the document. Above, the first one governs `runstate` and the second governs `runstate.publication`.
 - Everything outside `What holds` is explanatory. Changes to explanatory text never make the documents that depend on it suspect.
-- Governing slices never overlap. An ID-bearing section inside a `What holds` is an error: give it its own `What holds` instead.
+- Governing slices never overlap. These are errors:
+  - an ID-bearing section inside a `What holds` (give it its own `What holds` instead);
+  - a `What holds` nested inside another `What holds`;
+  - an ID comment on a `What holds` heading itself (put the ID on the section that contains it).
 - A unit with more than one `What holds` gets a warning; the slices are read together. An empty `What holds` also gets a warning.
 - A section's context always includes its ancestors' governing text. That text becomes a tracked dependency only when the section's own `What holds` cites it.
 

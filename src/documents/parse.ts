@@ -186,8 +186,24 @@ export function parseDocument(path: string, relPath: string, location: DocumentL
 
   // `What holds` slices belong to the innermost enclosing unit.
   const owners: { unit: Unit; start: number; end: number }[] = doc.sections.map((u) => ({ unit: u, start: u.nodeRange[0], end: u.nodeRange[1] }));
+  const governingSpans: { start: number; end: number }[] = [];
   for (const h of headings) {
     if (!WHAT_HOLDS.test(toString(h.node).trim())) continue;
+    const headingLine0 = startLine(h.node);
+    if (unitAt.has(h.index)) {
+      diagnostics.push(
+        diagnostic("id-on-governing-heading", "error", "a 'What holds' heading cannot carry an ID; put the ID on the section that contains it", path, {
+          line: headingLine0,
+          ids: [unitAt.get(h.index)!.id],
+        }),
+      );
+      continue;
+    }
+    if (governingSpans.some((g) => g.start < h.index && h.index < g.end)) {
+      diagnostics.push(diagnostic("nested-governing", "error", "a 'What holds' sits inside another 'What holds'; governing slices must not overlap", path, { line: headingLine0 }));
+      continue;
+    }
+    governingSpans.push({ start: h.index, end: h.end });
     const owner =
       owners.filter((o) => o.start < h.index && h.index < o.end).sort((a, b) => b.start - a.start)[0]?.unit ?? doc.document;
     const headingLine = startLine(h.node);

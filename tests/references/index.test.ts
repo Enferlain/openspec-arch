@@ -144,6 +144,19 @@ describe("openspec-arch impact", () => {
     expect(data.relationships.map((x) => x.kind)).toEqual(["supporting", "work"]);
   });
 
+  it("names the replacement of a removed ID and lists the citations that still use it", async () => {
+    const r = await run(["runstate.legacy-handles"]);
+    expect(r.code).toBe(1);
+    expect(r.out).toContain("runstate.legacy-handles (removed: merged; replaced by runstate.restoration)");
+    expect(r.out).toContain("unresolved (1)\n  runstate.restoration  openspec/architecture/runstate.md:23");
+  });
+
+  it("shows an ID declared only in a change's overlay as proposed", async () => {
+    repo.write({ "openspec/changes/c1/architecture/extra.md": "---\nid: extra\n---\n# Extra\n" });
+    const r = await run(["extra"]);
+    expect(r.out).toContain("extra (proposed in c1; not accepted)");
+  });
+
   it("exits 1 for an ID that is not declared", async () => {
     const r = await run(["nowhere"]);
     expect(r.code).toBe(1);
