@@ -13,12 +13,19 @@ export interface ArchConfig {
   sources: string[];
   /** Globs of test files scanned for verification citations. Tests win over sources. */
   tests: string[];
+  limits: {
+    /** Estimated tokens (characters ÷ 4) above which a governing slice is reported as oversized. */
+    governingTokens: number;
+    /** Governing consumers above which an ID is reported as high fan-out. */
+    fanOut: number;
+  };
 }
 
-const RESERVED_KEYS = new Set(["instructions", "principles", "budgets", "limits", "blocking", "hooks"]);
+const RESERVED_KEYS = new Set(["instructions", "principles", "budgets", "blocking", "hooks"]);
 
 export function defaultConfig(): ArchConfig {
-  return { sources: [], tests: [] };
+  // Provisional limits; task 13.3 sets the defaults from measurements on real content.
+  return { sources: [], tests: [], limits: { governingTokens: 2000, fanOut: 25 } };
 }
 
 export function readConfig(source: FileSource): { config: ArchConfig; diagnostics: Diagnostic[] } {
@@ -48,6 +55,20 @@ export function readConfig(source: FileSource): { config: ArchConfig; diagnostic
     if (key === "sources" || key === "tests") {
       if (!Array.isArray(value) || !value.every((v) => typeof v === "string")) fail(`'${key}' must be a list of glob strings`);
       else config[key] = value as string[];
+    } else if (key === "limits") {
+      if (value === null || typeof value !== "object" || Array.isArray(value)) {
+        fail("'limits' must be a mapping");
+        continue;
+      }
+      for (const [name, limit] of Object.entries(value as Record<string, unknown>)) {
+        if (name !== "governingTokens" && name !== "fanOut") {
+          diagnostics.push(diagnostic("unknown-config-key", "warning", `unknown key 'limits.${name}' in arch.yaml`, CONFIG_PATH));
+        } else if (typeof limit !== "number" || !Number.isInteger(limit) || limit < 1) {
+          fail(`'limits.${name}' must be a positive integer`);
+        } else {
+          config.limits[name] = limit;
+        }
+      }
     } else if (!RESERVED_KEYS.has(key)) {
       diagnostics.push(diagnostic("unknown-config-key", "warning", `unknown key '${key}' in arch.yaml`, CONFIG_PATH));
     }

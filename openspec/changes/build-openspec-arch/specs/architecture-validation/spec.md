@@ -39,15 +39,19 @@ With `--json`, each finding SHALL include a format version, a stable finding ide
 - **THEN** the finding has the same identity in both outputs
 
 ### Requirement: Failure to check is distinct
-When a check cannot run (an unreadable file, a missing CLI, a stale provider index), validation SHALL report that coverage gap explicitly and SHALL NOT report the check as passed.
+When a check cannot run (an unreadable file, an unavailable `bd`, a stale provider index), validation SHALL report that coverage gap explicitly and SHALL NOT report the check as passed.
 
 #### Scenario: Unreadable architecture file
 - **WHEN** an architecture file exists but cannot be read
 - **THEN** validation reports it as unchecked and does not treat its IDs as absent or valid
 
-#### Scenario: OpenSpec CLI missing
-- **WHEN** `openspec` is not on the path and spec references exist
-- **THEN** validation reports that spec references could not be checked, rather than reporting them valid
+#### Scenario: Spec file unreadable
+- **WHEN** a spec file exists but cannot be read and architecture cites it
+- **THEN** validation reports the file as unchecked, rather than reporting the references valid
+
+#### Scenario: Beads unavailable
+- **WHEN** `bd` is not installed
+- **THEN** the report states that bead citations were not checked
 
 ### Requirement: Scoped validation
 Validation SHALL support `--area <id>` and changed-scope checks against a Git revision, and in both modes SHALL still check global ID uniqueness and resolution of every reference into or out of the checked scope.

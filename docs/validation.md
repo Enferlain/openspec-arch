@@ -1,0 +1,144 @@
+# Validation
+
+`openspec-arch validate` checks the project's architecture, references and specs, and reports findings. It exits 1 when there's at least one error, 0 otherwise, and 2 for a usage error. It never changes a file, except with `--fix`.
+
+## What is checked
+
+| Check | Errors | Warnings and advisories |
+|---|---|---|
+| `config` | Malformed `openspec/arch.yaml` | Unknown keys |
+| `identities` | Missing, invalid or duplicate IDs | ID prefix doesn't match the parent; an area `index.md` without an ID |
+| `governing-structure` | Malformed ID comments; an identified section, a second `What holds` or an ID inside a `What holds` | Empty or repeated `What holds`; an ignored `status:` |
+| `registry` | Malformed `ids.yaml`; rename cycles; a declared ID that `ids.yaml` renames or removes | |
+| `references` | Citations of unknown or removed IDs; unresolved spec references; a requirement the citing change removes | Citations of renamed IDs; redundant `requires`; spec references pending in an active change. Advisory: `requires` the text never cites |
+| `spec-deltas` | Deltas that don't apply (e.g. MODIFIED under an old name); duplicate requirement names; slug collisions | |
+| `sizes` | | Governing text over `limits.governingTokens`. Advisory: IDs with more governing consumers than `limits.fanOut` |
+
+Acceptance and freshness checks are added by later versions. A report lists the checks it actually ran in `checks`, so a passing report never implies a check that didn't run.
+
+Anything that couldn't be read is an `unreadable` error: its content wasn't checked, so it's treated neither as absent nor as valid. Symbolic links are not followed, and are reported.
+
+## Snapshots
+
+| Option | Checks | Use |
+|---|---|---|
+| (none) | The working tree, including untracked files | While editing |
+| `--staged` | The Git index: what a commit would record | The pre-commit hook |
+| `--ci <revision>` | A commit, ignoring untracked and unstaged files | CI |
+
+Architecture, specs, change deltas, archived deltas and `arch.yaml` are all read from the same snapshot. Beads are the exception. They live outside Git, so they're read live from `bd`, and every finding that depends on them has `"basis": "live"`. `--no-beads` skips reading them; the report then says they weren't checked.
+
+## Scopes
+
+The whole project is always checked; a scope only filters what is reported:
+
+- `--area <id>`: findings in the area's documents (the unit and everything below it, accepted and proposed), plus findings about its IDs from elsewhere, such as a citation into the area that no longer resolves.
+- `--since <revision>`: findings in files changed since the revision, plus findings about IDs those files declare now or declared before. A changed file that introduces a duplicate ID, or removes an ID other files still cite, is therefore reported. Old problems in untouched files are not.
+
+## Fixing renamed citations
+
+`validate --fix` rewrites citations of IDs renamed in `ids.yaml` to their current IDs, in the working tree only. It changes nothing else:
+- citations inside inline code are left alone;
+- `requires` entries are left alone, because they're declarations, not citations;
+- bead descriptions are left alone, because they're live state.
+
+What it didn't fix is listed with the reason (`openspec-arch mv` handles those). It then validates again and reports what's left.
+
+## Findings
+
+Take this project:
+
+```markdown
+---
+id: runstate
+---
+# Run state
+
+## Publication
+<!-- id: runstate.publication -->
+
+### What holds
+
+- A single swap installs the next generation.
+- Restoration follows §runstate.restore.
+```
+
+saved as `openspec/architecture/runstate.md`, with `openspec/config.yaml`. `openspec-arch validate --no-beads` prints:
+
+```text
+openspec-arch validate: working tree
+
+error    unresolved-reference  openspec/architecture/runstate.md:12
+         §runstate.restore does not resolve to any declared ID
+         → Cite a declared ID, declare it, or record it in ids.yaml.
+
+1 error, 0 warnings, 0 advisories.
+Checked: 1 accepted and 0 proposed architecture documents, 2 IDs, 1 citation, 0 source/test files, 0 spec capabilities, beads not checked (bead reading disabled).
+Checks: config, identities, governing-structure, registry, references, spec-deltas, sizes.
+```
+
+and `--json` gives:
+
+```json
+{
+  "version": 1,
+  "snapshot": { "kind": "working-tree" },
+  "checks": ["config", "identities", "governing-structure", "registry", "references", "spec-deltas", "sizes"],
+  "scope": { "kind": "all" },
+  "findings": [
+    {
+      "id": "F-86f191940056e1c9",
+      "type": "unresolved-reference",
+      "severity": "error",
+      "message": "§runstate.restore does not resolve to any declared ID",
+      "ids": ["runstate.restore"],
+      "locations": [{ "path": "openspec/architecture/runstate.md", "line": 12 }],
+      "revision": "working tree",
+      "basis": "snapshot",
+      "action": "Cite a declared ID, declare it, or record it in ids.yaml."
+    }
+  ],
+  "counts": { "error": 1, "warning": 0, "advisory": 0 },
+  "coverage": {
+    "documents": { "accepted": 1, "overlays": 0 },
+    "units": 2,
+    "citations": 1,
+    "sourceFiles": 0,
+    "specCapabilities": 0,
+    "changesWithSpecDeltas": 0,
+    "beads": { "kind": "unavailable", "reason": "bead reading disabled" },
+    "unread": [],
+    "skipped": []
+  }
+}
+```
+
+- **`id`** is stable: it comes from the finding's type, its file and the IDs involved, never from line numbers or the run. Moving the citation to another line keeps the same `id`, so tools can deduplicate findings across runs. Findings of one type about the same IDs in one file are merged, with every location listed.
+- **`basis`** is `live` when the finding depends on bead data, which a Git snapshot doesn't contain.
+- **`coverage`** says what was looked at. A report with no findings and nothing checked says so in its text: "No architecture documents exist, so nothing about architecture was verified."
+
+## The pre-commit hook
+
+```sh
+openspec-arch git-hooks install     # add or update the block
+openspec-arch git-hooks status      # installed, outdated or absent
+openspec-arch git-hooks uninstall   # remove the block, leave the rest
+```
+
+The hook goes into the `pre-commit` file in the directory Git actually runs hooks from, which respects `core.hooksPath` (Beads sets it to `.beads/hooks`). It's a marked block:
+
+```sh
+# --- BEGIN OPENSPEC-ARCH ---
+# Managed by openspec-arch: validates the staged snapshot. Do not remove these markers.
+if command -v openspec-arch >/dev/null 2>&1; then
+  openspec-arch validate --staged --no-beads || exit $?
+else
+  echo >&2 "openspec-arch: not installed; architecture was not validated"
+fi
+# --- END OPENSPEC-ARCH ---
+```
+
+- **Other hooks keep running.** Everything outside the markers, including Beads' block, is left as it was. The block is added at the end, or before the first top-level `exec` line, which would otherwise end the script before the block runs.
+- **It validates what will be committed.** That's the staged snapshot, so an unstaged fix doesn't let a broken commit through.
+- **It skips beads.** Bead data isn't part of a commit, and reading it takes over a second.
+- **It isn't a guarantee.** `git commit --no-verify` skips every hook, so run `validate --ci` in CI as well.

@@ -50,9 +50,10 @@ const isolatedEnv = (): NodeJS.ProcessEnv => ({
 
 export function createTestRepo(files: Record<string, string> = {}): TestRepo {
   const root = mkdtempSync(join(tmpdir(), "openspec-arch-test-"));
-  const env = isolatedEnv();
+  // The environment is built per call, so a test that changes PATH (e.g. to
+  // put a stub on it for a Git hook) is seen by later Git commands.
   const git = (...args: string[]): string =>
-    execFileSync("git", args, { cwd: root, env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+    execFileSync("git", args, { cwd: root, env: isolatedEnv(), encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 
   git("init", "--quiet", "--initial-branch=main");
   git("config", "commit.gpgsign", "false");

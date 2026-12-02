@@ -57,7 +57,7 @@ describe("docs/references.md examples", () => {
     const { readConfig } = await import("../../src/config.js");
     const { MemorySource } = await import("../../src/integrations/git/file-source.js");
     const result = readConfig(new MemorySource({ "openspec/arch.yaml": fencedBlocks("docs/references.md", "yaml")[0]! }));
-    expect(result).toEqual({ config: { sources: ["src/**/*.py"], tests: ["tests/**"] }, diagnostics: [] });
+    expect(result).toEqual({ config: { sources: ["src/**/*.py"], tests: ["tests/**"], limits: { governingTokens: 2000, fanOut: 25 } }, diagnostics: [] });
   });
 
   it("the python example's citation is found by the scanner", async () => {
@@ -68,5 +68,30 @@ describe("docs/references.md examples", () => {
   it("every slug example matches the slug rule", async () => {
     const { requirementSlug } = await import("../../src/integrations/openspec/specs.js");
     expect(requirementSlug("Restoration keeps identities")).toBe("restoration-keeps-identities");
+  });
+});
+
+describe("docs/validation.md example", () => {
+  it("matches validate's real output for its fixture", async () => {
+    const { createTestRepo } = await import("../helpers/git-repo.js");
+    const { main } = await import("../../src/cli/index.js");
+    const fixture = fencedBlocks("docs/validation.md", "markdown")[0]!;
+    const repo = createTestRepo({ "openspec/config.yaml": "schema: spec-driven\n", "openspec/architecture/runstate.md": fixture });
+    try {
+      const run = async (args: string[]) => {
+        let out = "";
+        await main(["validate", "--no-beads", ...args], { stdout: { write: (t) => void (out += t) }, stderr: { write: () => undefined }, cwd: repo.root, env: process.env });
+        return out;
+      };
+      expect(JSON.parse(await run(["--json"]))).toEqual(JSON.parse(fencedBlocks("docs/validation.md", "json")[0]!));
+      expect(await run([])).toBe(fencedBlocks("docs/validation.md", "text")[0]);
+    } finally {
+      repo.dispose();
+    }
+  });
+
+  it("shows the hook block the installer writes", async () => {
+    const { hookBlock } = await import("../../src/integrations/git/hooks.js");
+    expect(fencedBlocks("docs/validation.md", "sh")[1]!.trimEnd()).toBe(hookBlock());
   });
 });

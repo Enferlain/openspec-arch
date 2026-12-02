@@ -176,3 +176,31 @@ export function gitPath(root: string, name: string): string | undefined {
     return undefined;
   }
 }
+
+/** The full commit hash a revision names, or undefined when it names none. */
+export function resolveCommit(root: string, revision: string): string | undefined {
+  try {
+    return git(root, ["rev-parse", "--verify", "--quiet", "--end-of-options", `${revision}^{commit}`]).toString("utf8").trim();
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Files that differ from `since`, relative to `root` and limited to its
+ * subtree: in the working tree (including untracked, non-ignored files), the
+ * index, or a later revision.
+ */
+export function changedPaths(root: string, since: string, snapshot: { kind: "working-tree" } | { kind: "index" } | { kind: "revision"; revision: string }): string[] {
+  const split = (out: Buffer): string[] => out.toString("utf8").split("\0").filter((p) => p !== "");
+  const base = ["diff", "--relative", "--name-only", "-z", "--no-renames"];
+  let paths: string[];
+  if (snapshot.kind === "working-tree") {
+    paths = [...split(git(root, [...base, since, "--"])), ...split(git(root, ["ls-files", "--others", "--exclude-standard", "-z"]))];
+  } else if (snapshot.kind === "index") {
+    paths = split(git(root, [...base, "--cached", since, "--"]));
+  } else {
+    paths = split(git(root, [...base, since, snapshot.revision, "--"]));
+  }
+  return [...new Set(paths)].sort();
+}

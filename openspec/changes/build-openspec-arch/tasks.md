@@ -31,11 +31,11 @@
 
 ## 5. Validation
 
-- [ ] 5.1 Implement `validate` checks and finding objects with stable identities, severities, coverage and recommended actions, in text and `--json`; verify tests for each error and warning type and the same-finding-twice scenario
-- [ ] 5.2 Implement `--area`, changed-scope (`--since <rev>`), staged-snapshot and `--ci <rev>` modes with specs read from the same snapshot, and live-state labelling for bead-dependent findings; verify tests for changed-scope duplicate detection, unstaged-fix, untracked-file, staged-spec-differs and bead-finding scenarios
-- [ ] 5.3 Implement `validate --fix` for renamed citations only, and coverage reporting for empty projects and unavailable CLIs; verify tests for fix, nothing-enrolled and OpenSpec-missing scenarios
-- [ ] 5.4 Implement pre-commit hook installation that chains with existing hooks; verify a test repository with an existing Beads-style hook runs both after installation
-- [ ] 5.5 Document validation, finding format and hook installation in `docs/validation.md`; verify the documented JSON example matches `validate --json` output for its fixture
+- [x] 5.1 Implement `validate` checks and finding objects with stable identities, severities, coverage and recommended actions, in text and `--json`; verify tests for each error and warning type and the same-finding-twice scenario
+- [x] 5.2 Implement `--area`, changed-scope (`--since <rev>`), staged-snapshot and `--ci <rev>` modes with specs read from the same snapshot, and live-state labelling for bead-dependent findings; verify tests for changed-scope duplicate detection, unstaged-fix, untracked-file, staged-spec-differs and bead-finding scenarios
+- [x] 5.3 Implement `validate --fix` for renamed citations only, and coverage reporting for empty projects and unavailable CLIs; verify tests for fix, nothing-enrolled, unreadable-spec and beads-unavailable scenarios
+- [x] 5.4 Implement pre-commit hook installation that chains with existing hooks; verify a test repository with an existing Beads-style hook runs both after installation
+- [x] 5.5 Document validation, finding format and hook installation in `docs/validation.md`; verify the documented JSON example matches `validate --json` output for its fixture
 
 ## 6. Freshness
 
