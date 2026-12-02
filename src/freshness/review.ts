@@ -199,6 +199,7 @@ export type RecordResult = { kind: "recorded"; path: string; dependencies: strin
  */
 export function recordReview(project: Project, request: RecordRequest): RecordResult {
   if (request.outcome === "deferred" && (request.obligation === undefined || request.obligation === "")) return { kind: "refused", reason: "a deferred review needs --obligation <bead>" };
+  if (request.outcome !== "deferred" && request.obligation !== undefined) return { kind: "refused", reason: "--obligation goes only with --outcome deferred" };
   // The record file as it is now; the write is refused if it changes before then.
   const path = reviewPath(request.consumer, request.change);
   const state = fileState(project.root, path);

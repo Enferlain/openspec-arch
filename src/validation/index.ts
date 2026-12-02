@@ -131,17 +131,26 @@ function freshnessDiagnostics(project: Project): Diagnostic[] {
   const result: Diagnostic[] = [...report.diagnostics];
   const label = (r: { change?: string }): string => (r.change === undefined ? "" : `in change '${r.change}': `);
   const unreviewed = new Map<string, { path: string; line: number; deps: string[]; change?: string }>();
+  // A change's overlay that leaves a unit's governing text alone has the same
+  // obligations as the accepted unit; report them once, from accepted architecture.
+  const acceptedState = new Map(
+    report.relationships.filter((r) => r.change === undefined).map((r) => [`${r.consumer}\0${r.dependency}`, `${r.status}|${r.consumerFingerprint}|${r.dependencyFingerprint}`]),
+  );
+  const sameAsAccepted = (r: (typeof report.relationships)[number]): boolean =>
+    r.change !== undefined && acceptedState.get(`${r.consumer}\0${r.dependency}`) === `${r.status}|${r.consumerFingerprint}|${r.dependencyFingerprint}`;
   for (const r of report.relationships) {
+    if (sameAsAccepted(r)) continue;
     const at = r.locations[0]!;
+    const key = r.change === undefined ? "accepted" : `change:${r.change}`;
     if (r.status === "suspect") {
       const side = [r.dependencyChanged === true ? `'${r.dependency}' changed` : "", r.consumerChanged === true ? `'${r.consumer}' changed` : ""].filter((x) => x !== "").join(" and ");
-      result.push(diagnostic("suspect-relationship", "warning", `${label(r)}'${r.consumer}' depends on '${r.dependency}', and ${side} since it was reviewed`, at.path, { line: at.line, ids: [r.consumer, r.dependency] }));
+      result.push(diagnostic("suspect-relationship", "warning", `${label(r)}'${r.consumer}' depends on '${r.dependency}', and ${side} since it was reviewed`, at.path, { line: at.line, ids: [r.consumer, r.dependency], key }));
     } else if (r.status === "escalated") {
-      result.push(diagnostic("escalated-review", "warning", `${label(r)}the review of '${r.consumer}' → '${r.dependency}' was escalated: ${r.record?.reason ?? ""}`, at.path, { line: at.line, ids: [r.consumer, r.dependency] }));
+      result.push(diagnostic("escalated-review", "warning", `${label(r)}the review of '${r.consumer}' → '${r.dependency}' was escalated: ${r.record?.reason ?? ""}`, at.path, { line: at.line, ids: [r.consumer, r.dependency], key }));
     } else if (r.status === "deferred") {
-      result.push(diagnostic("deferred-review", "advisory", `${label(r)}the review of '${r.consumer}' → '${r.dependency}' is deferred to bead '${r.record?.obligation ?? "?"}'`, at.path, { line: at.line, ids: [r.consumer, r.dependency] }));
+      result.push(diagnostic("deferred-review", "advisory", `${label(r)}the review of '${r.consumer}' → '${r.dependency}' is deferred to bead '${r.record?.obligation ?? "?"}'`, at.path, { line: at.line, ids: [r.consumer, r.dependency], key }));
     } else if (r.status === "unverifiable") {
-      result.push(diagnostic("unverifiable-review", "warning", `${label(r)}the review of '${r.consumer}' → '${r.dependency}' used normalizer ${r.record?.normalizer}, which this version cannot run; review it again`, at.path, { line: at.line, ids: [r.consumer, r.dependency] }));
+      result.push(diagnostic("unverifiable-review", "warning", `${label(r)}the review of '${r.consumer}' → '${r.dependency}' used normalizer ${r.record?.normalizer}, which this version cannot run; review it again`, at.path, { line: at.line, ids: [r.consumer, r.dependency], key }));
     } else if (r.status === "unreviewed") {
       const key = `${r.change ?? ""}\0${r.consumer}`;
       const entry = unreviewed.get(key) ?? { path: at.path, line: at.line, deps: [], ...(r.change === undefined ? {} : { change: r.change }) };
@@ -151,7 +160,13 @@ function freshnessDiagnostics(project: Project): Diagnostic[] {
   }
   for (const [key, u] of unreviewed) {
     const consumer = key.split("\0")[1]!;
-    result.push(diagnostic("unreviewed-relationships", "advisory", `${label(u)}'${consumer}' has never been reviewed against ${u.deps.map((d) => `'${d}'`).join(", ")}`, u.path, { line: u.line, ids: [consumer] }));
+    result.push(
+      diagnostic("unreviewed-relationships", "advisory", `${label(u)}'${consumer}' has never been reviewed against ${u.deps.map((d) => `'${d}'`).join(", ")}`, u.path, {
+        line: u.line,
+        ids: [consumer],
+        key: u.change === undefined ? "accepted" : `change:${u.change}`,
+      }),
+    );
   }
   for (const t of report.triage) {
     const unit = project.views.get().set.units.get(t.principle);
@@ -223,8 +238,8 @@ export function stableMessage(message: string): string {
     .join("");
 }
 
-function findingId(type: string, path: string, ids: string[], message: string): string {
-  return `F-${createHash("sha256").update(JSON.stringify([type, path, ids, stableMessage(message)])).digest("hex").slice(0, 16)}`;
+function findingId(type: string, path: string, ids: string[], message: string, key?: string): string {
+  return `F-${createHash("sha256").update(JSON.stringify([type, path, ids, key === undefined ? stableMessage(message) : `key:${key}`])).digest("hex").slice(0, 16)}`;
 }
 
 const SEVERITY_ORDER: Record<Severity, number> = { error: 0, warning: 1, advisory: 2 };
@@ -233,7 +248,7 @@ const SEVERITY_ORDER: Record<Severity, number> = { error: 0, warning: 1, advisor
 export function toFindings(diagnostics: Diagnostic[], revision: string): Finding[] {
   const groups = new Map<string, { d: Diagnostic; lines: Set<number | undefined> }>();
   for (const d of diagnostics) {
-    const id = findingId(d.code, d.path, d.ids ?? [], d.message);
+    const id = findingId(d.code, d.path, d.ids ?? [], d.message, d.key);
     const group = groups.get(id);
     if (group === undefined) groups.set(id, { d, lines: new Set([d.line]) });
     else group.lines.add(d.line);
@@ -325,7 +340,14 @@ export function validateProject(project: Project, options: ValidateOptions): Val
   const revision = describeSnapshot(options.snapshot);
   // Finding types the project configured as blocking are errors (spec: architecture-validation, errors).
   const blocking = new Set(project.config.blocking);
-  const all = [...project.diagnostics, ...sizeDiagnostics(project), ...freshnessDiagnostics(project)].map((d) => (blocking.has(d.code) ? { ...d, severity: "error" as const } : d));
+  const configChecks: Diagnostic[] = [];
+  for (const type of blocking) {
+    if (!(type in ACTIONS)) configChecks.push(diagnostic("unknown-config-key", "warning", `'blocking' lists '${type}', which is not a finding type; it has no effect`, "openspec/arch.yaml"));
+  }
+  for (const id of project.config.principles) {
+    if (!project.views.get().set.units.has(id)) configChecks.push(diagnostic("unknown-config-key", "warning", `'principles' lists '${id}', which is not a declared ID; it has no effect`, "openspec/arch.yaml"));
+  }
+  const all = [...project.diagnostics, ...configChecks, ...sizeDiagnostics(project), ...freshnessDiagnostics(project)].map((d) => (blocking.has(d.code) ? { ...d, severity: "error" as const } : d));
   let findings = toFindings(all, revision);
   if (options.scope !== undefined) {
     const { scope } = options.scope;

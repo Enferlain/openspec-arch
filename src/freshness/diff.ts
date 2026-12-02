@@ -1,4 +1,5 @@
 import { unitsOf, type ParsedDocument } from "../documents/parse.js";
+import { resolveRename } from "../documents/registry.js";
 import { governingFingerprint } from "../fingerprints/index.js";
 import type { Project } from "../model/project.js";
 import type { ResolvedRelationship } from "../references/index.js";
@@ -6,7 +7,11 @@ import { findCycles } from "./index.js";
 
 export interface GoverningChange {
   id: string;
-  kind: "changed" | "added" | "removed";
+  kind: "changed" | "added" | "removed" | "renamed";
+  /** For `renamed`: the old ID (via ids.yaml). */
+  from?: string;
+  /** For `renamed`: whether the governing text changed too. */
+  textChanged?: boolean;
 }
 
 export interface DiffImpact {
@@ -45,15 +50,26 @@ export function diffImpact(base: Project, current: Project): DiffImpact {
   const before = governingFingerprints(base);
   const after = governingFingerprints(current);
   const changes: GoverningChange[] = [];
+  // An ID gone from the base but renamed (in ids.yaml) to one that exists now is a rename, not a removal plus an addition.
+  const renamedTo = new Map<string, string>();
+  for (const id of before.keys()) {
+    if (after.has(id)) continue;
+    const r = resolveRename(current.architecture.registry, id);
+    if (r.kind === "renamed" && after.has(r.id) && !before.has(r.id)) renamedTo.set(r.id, id);
+  }
   for (const [id, fp] of after) {
-    if (!before.has(id)) changes.push({ id, kind: "added" });
+    const from = renamedTo.get(id);
+    if (from !== undefined) changes.push({ id, kind: "renamed", from, textChanged: before.get(from) !== fp });
+    else if (!before.has(id)) changes.push({ id, kind: "added" });
     else if (before.get(id) !== fp) changes.push({ id, kind: "changed" });
   }
-  for (const id of before.keys()) if (!after.has(id)) changes.push({ id, kind: "removed" });
+  const renamedFrom = new Set(renamedTo.values());
+  for (const id of before.keys()) if (!after.has(id) && !renamedFrom.has(id)) changes.push({ id, kind: "removed" });
   changes.sort((a, b) => (a.id < b.id ? -1 : 1));
 
   const relationships = current.references.relationshipsIn();
-  const changedIds = new Set(changes.filter((c) => c.kind !== "added").map((c) => c.id));
+  // Consumers are affected by a changed, removed, or renamed-and-reworded ID; a pure rename leaves them current.
+  const changedIds = new Set(changes.filter((c) => c.kind === "changed" || c.kind === "removed" || (c.kind === "renamed" && c.textChanged === true)).map((c) => c.id));
   const targetOf = (r: ResolvedRelationship): string | undefined => r.resolved ?? (r.target.kind === "id" ? r.target.id : undefined);
 
   const direct: DiffImpact["direct"] = [];

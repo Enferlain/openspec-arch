@@ -140,7 +140,7 @@ async function runDiff(since: string, positionals: string[], json: boolean, io: 
   const base = await loadProject(root, { source: new RevisionSource(root, commit), beads: false });
   const impact = diffImpact(base, current);
   const lines = [`Governing changes since ${since}: ${impact.changes.length}`];
-  lines.push(...impact.changes.map((c) => `  ${c.kind.padEnd(8)} ${c.id}`));
+  lines.push(...impact.changes.map((c) => `  ${c.kind.padEnd(8)} ${c.id}${c.kind === "renamed" ? ` (from ${c.from}${c.textChanged === true ? ", and its governing text changed" : ""})` : ""}`));
   lines.push("", `Direct consumers (${impact.direct.length}):`, ...impact.direct.map((d) => `  ${d.consumer} → ${d.dependency}  ${d.path}:${d.line}`));
   lines.push("", `Indirect impact (${impact.indirect.length}):`, ...impact.indirect.map((i) => `  ${i.path.join(" → ")}`));
   lines.push("", `Other citations (${impact.cited.length}):`, ...impact.cited.map((c) => `  ${c.kind} ${c.source} → ${c.dependency}  ${c.path}${c.path.startsWith("bead:") ? "" : `:${c.line}`}`));

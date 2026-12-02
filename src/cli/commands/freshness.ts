@@ -18,6 +18,9 @@ async function open(io: Io, name: string): Promise<Project | undefined> {
 
 const indent = (text: string, by = "      "): string[] => text.split("\n").map((l) => `${by}${l}`);
 
+/** Quote an argument for a POSIX shell when it needs it, so printed commands can be pasted. */
+export const shellArg = (s: string): string => (/^[A-Za-z0-9_./:@%+=,-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`);
+
 function reportResult(io: Io, result: RecordResult, again: string, json: boolean): ExitCode {
   if (result.kind === "recorded") {
     emit(io.stdout, { data: result, text: `Recorded ${result.dependencies.length === 0 ? "triage" : result.dependencies.join(", ")} in ${result.path}.` }, json);
@@ -81,7 +84,7 @@ export const reviewCommand: Command = {
       io.stderr.write(`openspec-arch review: change '${change}' has no architecture overlays\n`);
       return ExitCode.Usage;
     }
-    const again = `openspec-arch review ${consumer}${change === undefined ? "" : ` --change ${change}`}`;
+    const again = `openspec-arch review ${shellArg(consumer)}${change === undefined ? "" : ` --change ${shellArg(change)}`}`;
 
     if (recording) {
       const result = recordReview(project, {
@@ -141,7 +144,7 @@ export const triageCommand: Command = {
       parsed = parseArgs({
         args,
         allowPositionals: true,
-        options: { json: { type: "boolean" }, affected: { type: "string" }, none: { type: "boolean" }, reason: { type: "string" }, expect: { type: "string" } },
+        options: { json: { type: "boolean" }, affected: { type: "string", multiple: true }, none: { type: "boolean" }, reason: { type: "string" }, expect: { type: "string" } },
       });
     } catch (error) {
       io.stderr.write(`openspec-arch triage: ${error instanceof Error ? error.message : String(error)}\nUsage: ${TRIAGE_USAGE}\n`);
@@ -160,9 +163,17 @@ export const triageCommand: Command = {
     }
     const project = await open(io, "triage");
     if (project === undefined) return ExitCode.Usage;
-    const again = `openspec-arch triage ${principle}`;
+    const again = `openspec-arch triage ${shellArg(principle)}`;
     if (recording) {
-      const affected = values.none === true ? [] : values.affected!.split(",").map((s) => s.trim()).filter((s) => s !== "");
+      // Commas separate consumers, except inside a `file:` path; --affected can also be repeated.
+      const affected =
+        values.none === true
+          ? []
+          : values.affected!.flatMap((v) => (v.trim().startsWith("file:") ? [v.trim()] : v.split(",").map((s) => s.trim()))).filter((s) => s !== "");
+      if (values.none !== true && affected.length === 0) {
+        io.stderr.write("openspec-arch triage: --affected names no consumer; use --none to record that none is affected\n");
+        return ExitCode.Usage;
+      }
       const result = recordTriage(project, {
         principle,
         affected,

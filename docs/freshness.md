@@ -84,7 +84,9 @@ If `c` relies on `b` and `b` on `a`, a change to `a` makes `b → a` suspect. `c
 openspec-arch impact --diff
 ```
 
-compares the governing text of accepted architecture with a revision (`--since`, default `HEAD`). It lists what changed, the direct consumers, the indirect impact with its path, and other citations (code, tests, beads, explanatory text).
+compares the governing text of accepted architecture with a revision (`--since`, default `HEAD`). It lists what changed, the direct consumers, the indirect impact with its path, and other citations (code, tests, beads, explanatory text). An ID renamed through `ids.yaml` is reported as `renamed`. Its consumers are listed only if its governing text changed too, since a pure rename leaves them current. Each consumer appears once, with its shortest path, so even wide graphs are fast.
+
+Reviews survive renames as well: a record kept under an old ID or an old requirement name is found through `ids.yaml` and the requirement's rename history. A record that no longer matches any relationship is reported as an `orphaned-review` advisory.
 
 ## Principles
 
@@ -164,7 +166,9 @@ dependencies:
 - **advisories:** deferred reviews, and each consumer that was never reviewed;
 - **errors:** malformed or misplaced records.
 
-To make an obligation block commits, list its finding type in `openspec/arch.yaml`:
+Freshness findings keep their identity while the state they describe changes. A suspect relationship is the same finding whether the dependency, the consumer, or both changed, and a consumer's "never reviewed" finding stays the same as its dependencies get reviewed one by one. That's what `--since` and deduplication rely on. A change's overlay that leaves a unit's governing text alone doesn't repeat the accepted unit's findings.
+
+To make an obligation block commits, list its finding type in `openspec/arch.yaml`. Entries that aren't finding types, and `principles` entries that aren't declared IDs, get a warning, since they'd silently do nothing:
 
 ```yaml
 blocking:
