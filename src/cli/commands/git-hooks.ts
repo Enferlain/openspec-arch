@@ -1,5 +1,5 @@
 import { relative } from "node:path";
-import { hookStatus, installHook, uninstallHook } from "../../integrations/git/hooks.js";
+import { HookError, hookStatus, installHook, uninstallHook } from "../../integrations/git/hooks.js";
 import { findProjectRoot } from "../../model/project.js";
 import { ExitCode } from "../exit-codes.js";
 import { emit } from "../output.js";
@@ -29,10 +29,10 @@ export const gitHooksCommand: Command = {
       const show = (path: string): string => relative(io.cwd, path) || path;
       if (action === "status") {
         const s = hookStatus(root);
-        emit(io.stdout, { data: s, text: `pre-commit hook ${show(s.path)}: ${s.status}` }, json);
+        emit(io.stdout, { data: s, text: `pre-commit hook ${show(s.path)} (project '${s.project}'): ${s.status}` }, json);
       } else if (action === "install") {
         const r = installHook(root);
-        emit(io.stdout, { data: r, text: `pre-commit hook ${show(r.path)}: ${r.action}` }, json);
+        emit(io.stdout, { data: r, text: `pre-commit hook ${show(r.path)} (project '${r.project}'): ${r.action}` }, json);
       } else {
         const r = uninstallHook(root);
         emit(io.stdout, { data: r, text: `pre-commit hook ${show(r.path)}: ${r.action === "removed" ? "openspec-arch block removed" : "no openspec-arch block"}` }, json);
@@ -40,7 +40,7 @@ export const gitHooksCommand: Command = {
       return ExitCode.Ok;
     } catch (error) {
       io.stderr.write(`openspec-arch git-hooks: ${error instanceof Error ? error.message : String(error)}\n`);
-      return ExitCode.Findings;
+      return error instanceof HookError ? ExitCode.Findings : ExitCode.Usage;
     }
   },
 };

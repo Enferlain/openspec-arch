@@ -40,6 +40,7 @@ export interface Finding {
 export interface Coverage {
   documents: { accepted: number; overlays: number };
   units: number;
+  /** Citations in architecture, source and test files (bead citations are counted under `beads`). */
   citations: number;
   sourceFiles: number;
   specCapabilities: number;
@@ -86,6 +87,8 @@ const ACTIONS: Record<string, string> = {
   "declared-id-removed": "Remove the 'removed' entry, or remove the declaration.",
   "unresolved-reference": "Cite a declared ID, declare it, or record it in ids.yaml.",
   "removed-reference": "Cite the replacement named in ids.yaml.",
+  "unverifiable-reference": "Make the unreadable files readable, then validate again.",
+  "unverifiable-spec-reference": "Make the unreadable spec files readable, then validate again.",
   "renamed-reference": "Run `openspec-arch validate --fix` to rewrite the citation.",
   "redundant-requires": "Remove the ID from 'requires'; the governing citation already declares it.",
   "uncited-requires": "Nothing to do if intended; otherwise cite the ID or drop it from 'requires'.",
@@ -120,14 +123,16 @@ function sizeDiagnostics(project: Project): Diagnostic[] {
       if (seen.has(doc.path)) continue;
       seen.add(doc.path);
       for (const unit of unitsOf(doc)) {
-        const tokens = unit.governing.reduce((n, slice) => n + estimateTokens(linesOf(doc, slice.range)), 0);
-        if (tokens > governingTokens) {
-          result.push(
-            diagnostic("oversized-governing", "warning", `the governing text of '${unit.id}' is about ${tokens} tokens, over the limit of ${governingTokens}`, doc.path, {
-              line: unit.governing[0]?.headingLine,
-              ids: [unit.id],
-            }),
-          );
+        for (const slice of unit.governing) {
+          const tokens = estimateTokens(linesOf(doc, slice.range));
+          if (tokens > governingTokens) {
+            result.push(
+              diagnostic("oversized-governing", "warning", `a governing slice of '${unit.id}' is about ${tokens} tokens, over the limit of ${governingTokens}`, doc.path, {
+                line: slice.headingLine,
+                ids: [unit.id],
+              }),
+            );
+          }
         }
       }
     }
@@ -147,45 +152,53 @@ function sizeDiagnostics(project: Project): Diagnostic[] {
   return result;
 }
 
-function findingId(type: string, path: string, ids: string[]): string {
-  return `F-${createHash("sha256").update(JSON.stringify([type, path, ids])).digest("hex").slice(0, 16)}`;
+/**
+ * The part of a message that identifies a finding. Line numbers, other
+ * numbers and absolute paths are removed, since they change without the
+ * finding changing (a duplicate-ID message lists where the other
+ * declarations are; a size grows; an OS error names a machine's path).
+ * Quoted names ('Bad2') and citations (§a.v2) are kept whole: they are what
+ * tells two findings apart.
+ */
+export function stableMessage(message: string): string {
+  return message
+    .split(/('[^']*'|§\S+)/)
+    .map((part, i) => {
+      if (i % 2 === 1) return part.startsWith("'/") ? "'…'" : part;
+      return part.replace(/:\d+/g, "").replace(/\d+/g, "#");
+    })
+    .join("");
+}
+
+function findingId(type: string, path: string, ids: string[], message: string): string {
+  return `F-${createHash("sha256").update(JSON.stringify([type, path, ids, stableMessage(message)])).digest("hex").slice(0, 16)}`;
 }
 
 const SEVERITY_ORDER: Record<Severity, number> = { error: 0, warning: 1, advisory: 2 };
 
-/** Diagnostics into findings: one finding per (type, file, IDs), carrying every location. */
+/** Diagnostics into findings: one finding per identity, carrying every location. */
 export function toFindings(diagnostics: Diagnostic[], revision: string): Finding[] {
   const groups = new Map<string, { d: Diagnostic; lines: Set<number | undefined> }>();
   for (const d of diagnostics) {
-    const ids = d.ids ?? [];
-    const key = JSON.stringify([d.code, d.path, ids, d.message]);
-    const group = groups.get(key);
-    if (group === undefined) groups.set(key, { d, lines: new Set([d.line]) });
+    const id = findingId(d.code, d.path, d.ids ?? [], d.message);
+    const group = groups.get(id);
+    if (group === undefined) groups.set(id, { d, lines: new Set([d.line]) });
     else group.lines.add(d.line);
   }
   const findings: Finding[] = [];
-  for (const { d, lines } of groups.values()) {
-    const ids = d.ids ?? [];
+  for (const [id, { d, lines }] of groups) {
     const sortedLines = [...lines].sort((a, b) => (a ?? 0) - (b ?? 0));
-    const locations = sortedLines.map((line): Location => (line === undefined ? { path: d.path } : { path: d.path, line }));
     findings.push({
-      id: findingId(d.code, d.path, ids),
+      id,
       type: d.code,
       severity: d.severity,
       message: d.message,
-      ids,
-      locations,
+      ids: d.ids ?? [],
+      locations: sortedLines.map((line): Location => (line === undefined ? { path: d.path } : { path: d.path, line })),
       revision,
       basis: d.path.startsWith("bead:") ? "live" : "snapshot",
       action: actionFor(d.code),
     });
-  }
-  // Two different messages for the same (type, file, IDs) would share an identity; keep them apart.
-  const counts = new Map<string, number>();
-  for (const f of findings) {
-    const n = counts.get(f.id) ?? 0;
-    counts.set(f.id, n + 1);
-    if (n > 0) f.id = `${f.id}-${n}`;
   }
   return findings.sort(
     (a, b) =>
@@ -205,7 +218,7 @@ function coverageOf(project: Project): Coverage {
   return {
     documents: { accepted, overlays },
     units: units.size,
-    citations: references.relationships.length,
+    citations: references.relationships.filter((r) => r.source.kind !== "bead").length,
     sourceFiles: references.coverage.code.filesScanned,
     specCapabilities: specs.main.size,
     changesWithSpecDeltas: specs.deltas.size,
@@ -218,8 +231,10 @@ function coverageOf(project: Project): Coverage {
 export interface Scope {
   /** Report findings located in these files… */
   files: Set<string>;
-  /** …or concerning these IDs (so references into the scope from outside it are kept). */
+  /** …or concerning these IDs (so references into the scope from outside it are kept)… */
   ids: Set<string>;
+  /** …or, when given, every finding whose identity is not in this baseline (it is new). */
+  baseline?: Set<string>;
 }
 
 /** The files and IDs of an area: the unit and everything below it, in accepted architecture and in every change. */
@@ -240,7 +255,11 @@ export function areaScope(project: Project, area: string): Scope | undefined {
 }
 
 export function inScope(finding: Finding, scope: Scope): boolean {
-  return finding.locations.some((l) => scope.files.has(l.path)) || finding.ids.some((id) => scope.ids.has(id));
+  return (
+    finding.locations.some((l) => scope.files.has(l.path)) ||
+    finding.ids.some((id) => scope.ids.has(id)) ||
+    (scope.baseline !== undefined && !scope.baseline.has(finding.id))
+  );
 }
 
 export interface ValidateOptions {

@@ -18,6 +18,11 @@ export interface Citation {
   raw: string;
   /** 1-based line. */
   line: number;
+  /**
+   * Offset of the `§` in the source text, when it is known exactly. `--fix`
+   * rewrites only these bytes.
+   */
+  offset?: number;
 }
 
 export function targetKey(target: CitationTarget): string {
@@ -28,8 +33,12 @@ export function formatTarget(target: CitationTarget): string {
   return `§${targetKey(target)}`;
 }
 
-/** Citations in plain text (code, tests, bead descriptions). `firstLine` is the line `text` starts on. */
-export function citationsInText(text: string, firstLine = 1): Citation[] {
+/**
+ * Citations in plain text (code, tests, bead descriptions). `firstLine` is
+ * the line `text` starts on; `baseOffset`, when given, is where `text` starts
+ * in its file, so each citation gets its exact offset.
+ */
+export function citationsInText(text: string, firstLine = 1, baseOffset?: number): Citation[] {
   const result: Citation[] = [];
   let line = firstLine;
   let scanned = 0;
@@ -45,7 +54,9 @@ export function citationsInText(text: string, firstLine = 1): Citation[] {
       body = `spec:${/^[^\s)\],;]*/.exec(text.slice(index + match[0].length + 1))?.[0] ?? ""}`;
     }
     const target: CitationTarget = body.startsWith("spec:") ? { kind: "spec", ref: body.slice(5) } : { kind: "id", id: body };
-    result.push({ target, raw: `§${body}`, line });
+    const citation: Citation = { target, raw: `§${body}`, line };
+    if (baseOffset !== undefined) citation.offset = baseOffset + index;
+    result.push(citation);
   }
   return result;
 }
@@ -53,13 +64,41 @@ export function citationsInText(text: string, firstLine = 1): Citation[] {
 /** Node types whose text is never a citation: code, inline code, raw HTML (including ID comments) and frontmatter. */
 const SKIPPED = new Set(["code", "inlineCode", "html", "yaml"]);
 
-/** Citations in a Markdown tree, skipping code, inline code and HTML. */
-export function citationsInMarkdown(root: Root): Citation[] {
+/**
+ * Citations in a Markdown tree, skipping code, inline code and HTML. With the
+ * document's `source`, each citation also gets its exact offset: a text node
+ * whose source span reads the same as its value maps directly; otherwise
+ * (escapes or entities inside it) the n-th occurrence of the citation in the
+ * node's span is the n-th in its value.
+ */
+export function citationsInMarkdown(root: Root, source?: string): Citation[] {
   const result: Citation[] = [];
   const visit = (node: Nodes): void => {
     if (SKIPPED.has(node.type)) return;
     if (node.type === "text") {
-      result.push(...citationsInText(node.value, node.position?.start.line ?? 1));
+      const start = node.position?.start.offset;
+      const end = node.position?.end.offset;
+      const found = citationsInText(node.value, node.position?.start.line ?? 1);
+      if (source !== undefined && start !== undefined && end !== undefined) {
+        const span = source.slice(start, end);
+        if (span === node.value) {
+          const direct = citationsInText(node.value, node.position?.start.line ?? 1, start);
+          result.push(...direct);
+          return;
+        }
+        const seen = new Map<string, number>();
+        for (const c of found) {
+          const n = seen.get(c.raw) ?? 0;
+          seen.set(c.raw, n + 1);
+          let at = -1;
+          for (let i = 0; i <= n; i++) {
+            at = span.indexOf(c.raw, at + 1);
+            if (at === -1) break;
+          }
+          if (at !== -1) c.offset = start + at;
+        }
+      }
+      result.push(...found);
       return;
     }
     if ("children" in node) for (const child of node.children) visit(child as Nodes);

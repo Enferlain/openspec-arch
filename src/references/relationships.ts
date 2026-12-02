@@ -23,6 +23,8 @@ export interface Relationship {
   target: CitationTarget;
   path: string;
   line: number;
+  /** Exact source offset of the citation's `§`, when known (not for `requires`). */
+  offset?: number;
 }
 
 export const isGoverning = (r: Relationship): boolean => r.kind === "governing" || r.kind === "requires";
@@ -59,11 +61,13 @@ export function documentRelationships(doc: ParsedDocument): Relationship[] {
       result.push({ kind: "requires", source: source(unit.id), target: { kind: "id", id }, path: doc.path, line: unit.heading?.line ?? 1 });
     }
   }
-  for (const citation of citationsInMarkdown(doc.root)) {
+  for (const citation of citationsInMarkdown(doc.root, doc.source)) {
     const owner = governingOwnerAtLine(doc, citation.line);
     const unit = owner ?? unitAtLine(doc, citation.line);
     if (unit === undefined) continue;
-    result.push({ kind: owner === undefined ? "supporting" : "governing", source: source(unit.id), target: citation.target, path: doc.path, line: citation.line });
+    const r: Relationship = { kind: owner === undefined ? "supporting" : "governing", source: source(unit.id), target: citation.target, path: doc.path, line: citation.line };
+    if (citation.offset !== undefined) r.offset = citation.offset;
+    result.push(r);
   }
   return result.sort((a, b) => a.line - b.line);
 }

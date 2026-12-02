@@ -16,7 +16,7 @@
 
 Acceptance and freshness checks are added by later versions. A report lists the checks it actually ran in `checks`, so a passing report never implies a check that didn't run.
 
-Anything that couldn't be read is an `unreadable` error: its content wasn't checked, so it's treated neither as absent nor as valid. Symbolic links are not followed, and are reported.
+Anything that couldn't be read is an `unreadable` error: its content wasn't checked, so it's treated neither as absent nor as valid. While any architecture or spec file is unreadable, a citation that doesn't resolve is reported as `unverifiable-reference` (a warning), not as unresolved, since the unreadable file may declare it. Symbolic links are not followed, and are reported.
 
 ## Snapshots
 
@@ -33,12 +33,14 @@ Architecture, specs, change deltas, archived deltas and `arch.yaml` are all read
 The whole project is always checked; a scope only filters what is reported:
 
 - `--area <id>`: findings in the area's documents (the unit and everything below it, accepted and proposed), plus findings about its IDs from elsewhere, such as a citation into the area that no longer resolves.
-- `--since <revision>`: findings in files changed since the revision, plus findings about IDs those files declare now or declared before. A changed file that introduces a duplicate ID, or removes an ID other files still cite, is therefore reported. Old problems in untouched files are not.
+- `--since <revision>`: what the change introduced. The base revision is validated too, and every finding it doesn't have is reported, wherever it is: a changed `ids.yaml` or spec that breaks a citation in an untouched file counts. So do all findings in the changed files, and findings about IDs those files declare now or declared before. Old problems in untouched files are not reported.
+
+A revision that starts with `-` has to be written with `=`: `--since=-x`.
 
 ## Fixing renamed citations
 
-`validate --fix` rewrites citations of IDs renamed in `ids.yaml` to their current IDs, in the working tree only. It changes nothing else:
-- citations inside inline code are left alone;
+`validate --fix` rewrites citations of IDs renamed in `ids.yaml` to their current IDs, in the working tree only. Each rewrite replaces exactly the bytes of one citation, at the position the scanner found it, so text that only looks like a citation (in a URL, a code span, a code block) is never touched. Every option is checked before anything is written. It changes nothing else:
+- text that isn't a citation, such as inline code, is left alone;
 - `requires` entries are left alone, because they're declarations, not citations;
 - bead descriptions are left alone, because they're live state.
 
@@ -87,7 +89,7 @@ and `--json` gives:
   "scope": { "kind": "all" },
   "findings": [
     {
-      "id": "F-86f191940056e1c9",
+      "id": "F-3b318eabc347500f",
       "type": "unresolved-reference",
       "severity": "error",
       "message": "§runstate.restore does not resolve to any declared ID",
@@ -113,7 +115,7 @@ and `--json` gives:
 }
 ```
 
-- **`id`** is stable: it comes from the finding's type, its file and the IDs involved, never from line numbers or the run. Moving the citation to another line keeps the same `id`, so tools can deduplicate findings across runs. Findings of one type about the same IDs in one file are merged, with every location listed.
+- **`id`** is stable: it comes from the finding's type, its file, the IDs involved and its message with line numbers, other numbers and absolute paths removed. Never from the run or its order. Moving the citation to another line keeps the same `id`, so tools can deduplicate findings across runs. Findings of one type about the same IDs in one file are merged, with every location listed.
 - **`basis`** is `live` when the finding depends on bead data, which a Git snapshot doesn't contain.
 - **`coverage`** says what was looked at. A report with no findings and nothing checked says so in its text: "No architecture documents exist, so nothing about architecture was verified."
 
@@ -128,17 +130,19 @@ openspec-arch git-hooks uninstall   # remove the block, leave the rest
 The hook goes into the `pre-commit` file in the directory Git actually runs hooks from, which respects `core.hooksPath` (Beads sets it to `.beads/hooks`). It's a marked block:
 
 ```sh
-# --- BEGIN OPENSPEC-ARCH ---
-# Managed by openspec-arch: validates the staged snapshot. Do not remove these markers.
+# --- BEGIN OPENSPEC-ARCH . ---
+# Managed by openspec-arch: validates the staged snapshot of the OpenSpec project at '.'. Do not remove these markers.
 if command -v openspec-arch >/dev/null 2>&1; then
-  openspec-arch validate --staged --no-beads || exit $?
+  (case "${GIT_INDEX_FILE:-}" in ''|/*) ;; *) GIT_INDEX_FILE="$PWD/$GIT_INDEX_FILE"; export GIT_INDEX_FILE ;; esac
+   cd "$(git rev-parse --show-toplevel)" && openspec-arch validate --staged --no-beads) || exit $?
 else
   echo >&2 "openspec-arch: not installed; architecture was not validated"
 fi
-# --- END OPENSPEC-ARCH ---
+# --- END OPENSPEC-ARCH . ---
 ```
 
-- **Other hooks keep running.** Everything outside the markers, including Beads' block, is left as it was. The block is added at the end, or before the first top-level `exec` line, which would otherwise end the script before the block runs.
+- **Other hooks keep running.** Everything outside the markers, including Beads' block, is left as it was, and uninstalling restores the file exactly. The block goes directly after the shebang, so an early `exit` or `exec` later in the hook can't skip it. A hook in another language (Python, Node, …) is refused, with instructions to add the call by hand. Damaged markers (a BEGIN without its END) are refused, never guessed at.
+- **It knows which project it's for.** Git runs hooks at the repository's top level; the block names the project's path from there (`.` at the top level) and changes into it, so a project in a subdirectory of its repository is gated, and commits that don't touch it still validate it quickly. Each project in a repository has its own block.
 - **It validates what will be committed.** That's the staged snapshot, so an unstaged fix doesn't let a broken commit through.
 - **It skips beads.** Bead data isn't part of a commit, and reading it takes over a second.
 - **It isn't a guarantee.** `git commit --no-verify` skips every hook, so run `validate --ci` in CI as well.

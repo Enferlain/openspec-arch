@@ -258,7 +258,8 @@ describe("git-hooks", () => {
       repo.git("-c", `core.hooksPath=${repo.git("rev-parse", "--git-path", "hooks")}`, "commit", "-q", "-m", message);
       return { ok: true, output: "" };
     } catch (error) {
-      return { ok: false, output: String((error as { stderr?: string }).stderr ?? error) };
+      const e = error as { stderr?: string; stdout?: string };
+      return { ok: false, output: `${e.stdout ?? ""}${e.stderr ?? String(error)}` };
     }
   };
 
@@ -283,25 +284,184 @@ describe("git-hooks", () => {
       repo.stage("openspec/architecture/bad.md");
       const blocked = commit("bad");
       expect(blocked.ok).toBe(false);
-      expect(readFileSync(marker, "utf8")).toBe("");
       repo.write({ "openspec/architecture/bad.md": "---\nid: bad\n---\n" });
       repo.stage("openspec/architecture/bad.md");
       expect(commit("good").ok).toBe(true);
+      // Validation runs first; on a commit it lets through, Beads' block runs too.
+      expect(readFileSync(marker, "utf8")).toBe("");
     } finally {
       process.env["PATH"] = prevPath;
     }
   });
 
-  it("places the block before a top-level exec, and uninstall leaves the rest unchanged", async () => {
+  it("puts the block right after the shebang, so an early exit cannot skip it, and uninstall restores the file", async () => {
     repo = createTestRepo(CLEAN);
     const path = join(repo.root, ".git/hooks/pre-commit");
-    const original = "#!/bin/sh\necho before\nexec other-tool \"$@\"\n";
+    const original = "#!/bin/sh\nif true; then\n  exec true\nfi\nexit 0\n";
     writeFileSync(path, original);
-    await hooks("install");
+    expect(await hooks("install")).toContain("added");
     const installed = readFileSync(path, "utf8");
-    expect(installed.indexOf("openspec-arch validate")).toBeLessThan(installed.indexOf("exec other-tool"));
+    expect(installed.startsWith("#!/bin/sh\n# --- BEGIN OPENSPEC-ARCH . ---")).toBe(true);
     expect(await hooks("status")).toContain("installed");
+    const prevPath = process.env["PATH"];
+    process.env["PATH"] = env()["PATH"];
+    try {
+      repo.write({ "openspec/architecture/bad.md": "---\nid: bad\n---\n## What holds\n\n- §nowhere\n" });
+      repo.stage("openspec/architecture/bad.md");
+      expect(commit("bad").ok).toBe(false);
+    } finally {
+      process.env["PATH"] = prevPath;
+    }
     await hooks("uninstall");
     expect(readFileSync(path, "utf8")).toBe(original);
+  });
+
+  it("gates a project in a subdirectory of its repository, from the repository's top level", async () => {
+    repo = createTestRepo({ "README.md": "top\n", ...Object.fromEntries(Object.entries(CLEAN).map(([k, v]) => [`proj/${k}`, v])) });
+    let out = "";
+    const io: Io = { stdout: { write: (t) => void (out += t) }, stderr: { write: (t) => void (out += t) }, cwd: join(repo.root, "proj"), env: env() };
+    expect(await main(["git-hooks", "install"], io)).toBe(0);
+    expect(out).toContain("(project 'proj')");
+    const prevPath = process.env["PATH"];
+    process.env["PATH"] = env()["PATH"];
+    try {
+      repo.write({ "README.md": "unrelated change\n" });
+      repo.stage("README.md");
+      expect(commit("unrelated").ok).toBe(true);
+      repo.write({ "proj/openspec/architecture/bad.md": "---\nid: bad\n---\n## What holds\n\n- §nowhere\n" });
+      repo.stage("proj/openspec/architecture/bad.md");
+      const blocked = commit("bad");
+      expect(blocked.ok).toBe(false);
+      expect(blocked.output).toContain("unresolved-reference");
+    } finally {
+      process.env["PATH"] = prevPath;
+    }
+  });
+
+  it("honours relative GIT_DIR and GIT_INDEX_FILE from a caller at the top level, for a project in a subdirectory", async () => {
+    repo = createTestRepo(Object.fromEntries(Object.entries(CLEAN).map(([k, v]) => [`proj/${k}`, v])));
+    repo.write({ "proj/openspec/architecture/bad.md": "---\nid: bad\n---\n## What holds\n\n- §nowhere\n" });
+    repo.stage("proj/openspec/architecture/bad.md");
+    repo.remove("proj/openspec/architecture/bad.md");
+    const saved = { cwd: process.cwd(), dir: process.env["GIT_DIR"], index: process.env["GIT_INDEX_FILE"] };
+    // As in a hook: the caller sits at the top level, with paths relative to it.
+    process.chdir(repo.root);
+    process.env["GIT_DIR"] = ".git";
+    process.env["GIT_INDEX_FILE"] = ".git/index";
+    try {
+      const r = await validate(["--staged", "--no-beads"], join(repo.root, "proj"));
+      expect(r.report.findings.map((f) => f.type)).toEqual(["unresolved-reference"]);
+    } finally {
+      process.chdir(saved.cwd);
+      for (const [k, v] of [["GIT_DIR", saved.dir], ["GIT_INDEX_FILE", saved.index]] as const) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+    }
+  });
+
+  it("refuses to add shell code to a hook in another language", async () => {
+    repo = createTestRepo(CLEAN);
+    const path = join(repo.root, ".git/hooks/pre-commit");
+    writeFileSync(path, "#!/usr/bin/env python3\nprint('hi')\n");
+    const out = await hooks("install");
+    expect(out).toContain("not a shell script");
+    expect(readFileSync(path, "utf8")).toBe("#!/usr/bin/env python3\nprint('hi')\n");
+  });
+
+  it("refuses to cut a hook with damaged markers", async () => {
+    repo = createTestRepo(CLEAN);
+    const path = join(repo.root, ".git/hooks/pre-commit");
+    const damaged = "#!/bin/sh\n# --- BEGIN OPENSPEC-ARCH . ---\necho keep\n";
+    writeFileSync(path, damaged);
+    expect(await hooks("install")).toContain("damaged openspec-arch markers");
+    expect(await hooks("uninstall")).toContain("damaged openspec-arch markers");
+    expect(readFileSync(path, "utf8")).toBe(damaged);
+  });
+
+  it("keeps a CRLF hook's line endings", async () => {
+    repo = createTestRepo(CLEAN);
+    const path = join(repo.root, ".git/hooks/pre-commit");
+    writeFileSync(path, "#!/bin/sh\r\necho a\r\n");
+    await hooks("install");
+    const text = readFileSync(path, "utf8");
+    expect(text.split("\n").slice(0, -1).every((l) => l.endsWith("\r"))).toBe(true);
+    expect(await hooks("status")).toContain("installed");
+    await hooks("uninstall");
+    expect(readFileSync(path, "utf8")).toBe("#!/bin/sh\r\necho a\r\n");
+  });
+});
+
+describe("review findings 2026-12-02 (group 5)", () => {
+  it("--since reports citations broken by a changed ids.yaml or spec in untouched files", async () => {
+    const spec = "# cap Specification\n\n## Purpose\nC.\n\n## Requirements\n### Requirement: Alpha thing\nThe system SHALL alpha.\n";
+    repo = createTestRepo({
+      ...CLEAN,
+      "openspec/specs/cap/spec.md": spec,
+      "openspec/architecture/a.md": "---\nid: a\n---\n## What holds\n\n- Per §runstate.swap and §spec:cap/alpha-thing.\n",
+    });
+    repo.remove("openspec/architecture/ids.yaml");
+    repo.write({ "openspec/specs/cap/spec.md": spec.replace(/### Requirement: Alpha thing[\s\S]*/, "") });
+    const r = await validate(["--since", "HEAD", "--no-beads"]);
+    expect(r.code).toBe(1);
+    expect(r.report.findings.map((f) => [f.type, f.locations[0]!.path]).sort()).toEqual([
+      ["unresolved-reference", "openspec/architecture/a.md"],
+      ["unresolved-spec-reference", "openspec/architecture/a.md"],
+    ]);
+  });
+
+  it("--fix rewrites only real citations, never URLs or code text on the same line", async () => {
+    const line = "Real §runstate.swap and [l](http://x/§runstate.swap) and ``code `§runstate.swap`` §runstate.swap and [§runstate.swap](#§runstate.swap)\n";
+    repo = createTestRepo({ ...CLEAN, "openspec/architecture/u.md": `---\nid: u\n---\n${line}` });
+    await validate(["--fix", "--no-beads"]);
+    expect(repo.read("openspec/architecture/u.md")).toBe(
+      "---\nid: u\n---\nReal §runstate.publication and [l](http://x/§runstate.swap) and ``code `§runstate.swap`` §runstate.publication and [§runstate.publication](#§runstate.swap)\n",
+    );
+  });
+
+  it("--fix rewrites a citation after escapes on the same text node", async () => {
+    repo = createTestRepo({ ...CLEAN, "openspec/architecture/e.md": "---\nid: e\n---\nA \\*literal\\* then §runstate.swap and §runstate.swap.\n" });
+    await validate(["--fix", "--no-beads"]);
+    expect(repo.read("openspec/architecture/e.md")).toBe("---\nid: e\n---\nA \\*literal\\* then §runstate.publication and §runstate.publication.\n");
+  });
+
+  it("--fix writes nothing when another option is invalid", async () => {
+    repo = createTestRepo({ ...CLEAN, "openspec/architecture/u.md": "---\nid: u\n---\nSee §runstate.swap.\n" });
+    expect((await validate(["--fix", "--area", "nope", "--no-beads"])).code).toBe(2);
+    expect((await validate(["--fix", "--since", "garbage", "--no-beads"])).code).toBe(2);
+    expect(repo.read("openspec/architecture/u.md")).toBe("---\nid: u\n---\nSee §runstate.swap.\n");
+  });
+
+  it("keeps each finding's identity when a sibling finding in the same file is fixed", async () => {
+    const doc = (first: string) => `---\nid: m\n---\n## A\n<!-- id: ${first} -->\n\n## B\n<!-- id: Bad2 -->\n`;
+    repo = createTestRepo({ ...CLEAN, "openspec/architecture/m.md": doc("Bad1") });
+    const before = (await validate(["--no-beads"])).report.findings.filter((f) => f.type === "invalid-id");
+    repo.write({ "openspec/architecture/m.md": doc("m.ok") });
+    const after = (await validate(["--no-beads"])).report.findings.filter((f) => f.type === "invalid-id");
+    expect(before).toHaveLength(2);
+    expect(after.map((f) => f.id)).toEqual([before.find((f) => f.message.includes("Bad2"))!.id]);
+  });
+
+  it("does not report citations into an unreadable file as unresolved", async () => {
+    repo = createTestRepo({ ...CLEAN, "openspec/architecture/m.md": "---\nid: m\n---\n## S\n<!-- id: m.s -->\n", "openspec/architecture/k.md": "---\nid: k\n---\n- §m.s\n" });
+    chmodSync(join(repo.root, "openspec/architecture/m.md"), 0o000);
+    try {
+      const r = await validate(["--no-beads"]);
+      expect(types(r.report)).toEqual(["unreadable", "unverifiable-reference"]);
+    } finally {
+      chmodSync(join(repo.root, "openspec/architecture/m.md"), 0o644);
+    }
+  });
+
+  it("counts bead citations under beads only, and checks each governing slice against the limit on its own", async () => {
+    repo = createTestRepo({
+      ...CLEAN,
+      "openspec/arch.yaml": "sources: ['src/**']\nlimits: {governingTokens: 20}\n",
+      "openspec/architecture/two.md": `---\nid: two\n---\n## What holds\n\n- ${"x".repeat(60)}\n\n## What holds\n\n- ${"y".repeat(60)}\n`,
+    });
+    const r = await validate([]);
+    expect(r.report.coverage.beads).toEqual({ kind: "ok", count: 1 });
+    expect(r.report.coverage.citations).toBe(2);
+    expect(types(r.report)).not.toContain("oversized-governing");
   });
 });

@@ -67,8 +67,10 @@ export function scanCode(source: FileSource, config: ArchConfig): CodeScan {
     }
     filesScanned++;
     const kind = tests.has(path) ? "verification" : "implementation";
-    for (const c of citationsInText(read.text)) {
-      relationships.push({ kind, source: { kind: "file", path }, target: c.target, path, line: c.line });
+    for (const c of citationsInText(read.text, 1, 0)) {
+      const r: Relationship = { kind, source: { kind: "file", path }, target: c.target, path, line: c.line };
+      if (c.offset !== undefined) r.offset = c.offset;
+      relationships.push(r);
     }
   }
   return { relationships, coverage: { filesScanned, skipped: skipped.sort(), unread } };

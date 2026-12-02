@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { isAbsolute, resolve } from "node:path";
 import type { FileSource, ListResult, ReadFailure, ReadResult } from "./file-source.js";
 
 /**
@@ -17,14 +18,41 @@ interface Entry {
   path: string;
 }
 
+/**
+ * Git environment variables holding paths that Git resolves against the
+ * caller's directory. (A relative GIT_INDEX_FILE is resolved against the
+ * repository's top level instead, so it is left alone.)
+ */
+const PATH_VARIABLES = ["GIT_DIR", "GIT_WORK_TREE", "GIT_OBJECT_DIRECTORY", "GIT_COMMON_DIR"];
+
+/**
+ * A caller's GIT_DIR/GIT_INDEX_FILE (e.g. inside a hook) name exactly the
+ * repository and index the caller means, so they are kept. Relative
+ * directory variables are made absolute against this process's directory,
+ * because Git below runs in `root`, where a relative path would name a
+ * different directory.
+ */
+function gitEnv(): NodeJS.ProcessEnv {
+  const env = { ...process.env };
+  // With GIT_DIR but no GIT_WORK_TREE, Git takes the current directory as the
+  // top of the work tree. That is the caller's directory, not `root`, so pin it.
+  if (env["GIT_DIR"] !== undefined && env["GIT_DIR"] !== "" && (env["GIT_WORK_TREE"] === undefined || env["GIT_WORK_TREE"] === "")) {
+    env["GIT_WORK_TREE"] = process.cwd();
+  }
+  for (const name of PATH_VARIABLES) {
+    const value = env[name];
+    if (value !== undefined && value !== "" && !isAbsolute(value)) env[name] = resolve(process.cwd(), value);
+  }
+  return env;
+}
+
 function git(root: string, args: string[], input?: Buffer): Buffer {
   return execFileSync("git", args, {
     cwd: root,
     input,
+    env: gitEnv(),
     maxBuffer: 1024 * 1024 * 1024,
     stdio: ["pipe", "pipe", "pipe"],
-    // A caller's GIT_DIR/GIT_INDEX_FILE (e.g. inside a hook) is exactly the
-    // repository and index the hook means, so the environment is kept.
   });
 }
 

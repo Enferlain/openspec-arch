@@ -120,7 +120,12 @@ function resolveTarget(target: CitationTarget, units: Map<string, Unit>, archite
         report("unresolved-reference", "error", `${cited} cannot be resolved: its renames form a cycle`, [target.id]);
         return undefined;
       case "unknown":
-        report("unresolved-reference", "error", `${cited} does not resolve to any declared ID`, [target.id]);
+        if (architecture.unread.length > 0) {
+          // An unreadable file's IDs are neither absent nor valid (spec: architecture-validation, failure to check is distinct).
+          report("unverifiable-reference", "warning", `${cited} does not resolve, but ${architecture.unread.length} architecture path(s) could not be read and may declare it`, [target.id]);
+        } else {
+          report("unresolved-reference", "error", `${cited} does not resolve to any declared ID`, [target.id]);
+        }
         return undefined;
     }
   }
@@ -141,7 +146,11 @@ function resolveTarget(target: CitationTarget, units: Map<string, Unit>, archite
       report("spec-removed-by-change", "error", `${cited} names '${r.name}', which change '${r.change}' removes`);
       return undefined;
     case "unresolved":
-      report("unresolved-spec-reference", "error", `${cited} does not resolve to any spec capability or requirement`);
+      if (view.snapshot.unread.length > 0) {
+        report("unverifiable-spec-reference", "warning", `${cited} does not resolve, but ${view.snapshot.unread.length} spec path(s) could not be read and may provide it`);
+      } else {
+        report("unresolved-spec-reference", "error", `${cited} does not resolve to any spec capability or requirement`);
+      }
       return undefined;
   }
 }

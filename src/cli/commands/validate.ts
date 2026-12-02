@@ -1,5 +1,5 @@
 import { parseArgs } from "node:util";
-import { readArchitecture, unitsOf } from "../../documents/index.js";
+import { unitsOf } from "../../documents/index.js";
 import { WorkingTreeSource, type FileSource } from "../../integrations/git/file-source.js";
 import { changedPaths, IndexSource, resolveCommit, RevisionSource } from "../../integrations/git/git-sources.js";
 import { findProjectRoot, loadProject } from "../../model/project.js";
@@ -62,8 +62,14 @@ export const validateCommand: Command = {
       source = new WorkingTreeSource(root);
     }
 
-    const load = () => loadProject(root, { source, env: io.env, ...(values["no-beads"] === true ? { beads: false } : {}) });
+    const beads = values["no-beads"] === true ? { beads: false } : {};
+    const load = (from: FileSource = source) => loadProject(root, { source: from, env: io.env, ...beads });
     let project = await load();
+
+    // Check every option before --fix writes anything.
+    const since = values.since === undefined ? undefined : resolveCommit(root, values.since);
+    if (values.since !== undefined && since === undefined) return usage(`'${values.since}' is not a commit`);
+    if (values.area !== undefined && areaScope(project, values.area) === undefined) return usage(`area '${values.area}' is not declared`);
 
     let fixLines: string[] = [];
     let fixData: unknown;
@@ -79,26 +85,22 @@ export const validateCommand: Command = {
 
     const options: ValidateOptions = { snapshot };
     if (values.area !== undefined) {
-      const scope = areaScope(project, values.area);
-      if (scope === undefined) return usage(`area '${values.area}' is not declared`);
-      options.scope = { scope, description: { kind: "area", area: values.area } };
-    } else if (values.since !== undefined) {
-      const since = resolveCommit(root, values.since);
-      if (since === undefined) return usage(`'${values.since}' is not a commit`);
-      const files = changedPaths(
-        root,
-        since,
-        snapshot.kind === "revision" ? { kind: "revision", revision: snapshot.commit } : snapshot,
-      );
-      // IDs the changed files declared before the change: references to IDs
-      // they removed or renamed are findings about this change too.
-      const before = readArchitecture(new RevisionSource(root, since));
+      options.scope = { scope: areaScope(project, values.area)!, description: { kind: "area", area: values.area } };
+    } else if (since !== undefined && values.since !== undefined) {
+      const files = changedPaths(root, since, snapshot.kind === "revision" ? { kind: "revision", revision: snapshot.commit } : snapshot);
+      // What the change introduced: findings the base revision does not have,
+      // wherever they are (a changed ids.yaml or spec breaks citations in
+      // untouched files), plus everything in the changed files and about
+      // the IDs they declare now or declared before.
+      const baseSource = new RevisionSource(root, since);
+      const base = await load(baseSource);
+      const baseline = new Set(validateProject(base, { snapshot: { kind: "revision", revision: values.since, commit: since } }).findings.map((f) => f.id));
       const ids = new Set<string>();
-      for (const doc of [...before.accepted.documents, ...[...before.overlays.values()].flatMap((s) => s.documents)]) {
+      for (const doc of [...base.architecture.accepted.documents, ...[...base.architecture.overlays.values()].flatMap((set) => set.documents)]) {
         if (files.includes(doc.path)) for (const unit of unitsOf(doc)) ids.add(unit.id);
       }
-      const scope: Scope = { files: new Set(files), ids };
-      for (const unit of [...project.views.get().set.units.values()]) if (scope.files.has(unit.path)) ids.add(unit.id);
+      for (const unit of project.views.get().set.units.values()) if (files.includes(unit.path)) ids.add(unit.id);
+      const scope: Scope = { files: new Set(files), ids, baseline };
       options.scope = { scope, description: { kind: "since", revision: values.since, files } };
     }
 
