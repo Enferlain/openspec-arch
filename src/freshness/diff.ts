@@ -1,14 +1,16 @@
 import { unitsOf, type ParsedDocument } from "../documents/parse.js";
 import { resolveRename } from "../documents/registry.js";
-import { governingFingerprint } from "../fingerprints/index.js";
+import { CURRENT_NORMALIZER, governingFingerprint, requirementFingerprint } from "../fingerprints/index.js";
+import { requirementSlug, type RenamePair } from "../integrations/openspec/specs.js";
 import type { Project } from "../model/project.js";
-import type { ResolvedRelationship } from "../references/index.js";
-import { findCycles } from "./index.js";
+import { resolveSpecRef, specView, type ResolvedRelationship } from "../references/index.js";
+import { findCycles, Fingerprinter } from "./index.js";
 
 export interface GoverningChange {
+  /** An architecture ID, or `spec:<capability>[/<slug>]` for a cited requirement or capability. */
   id: string;
   kind: "changed" | "added" | "removed" | "renamed";
-  /** For `renamed`: the old ID (via ids.yaml). */
+  /** For `renamed`: the old ID (via ids.yaml) or requirement key (via an archived rename). */
   from?: string;
   /** For `renamed`: whether the governing text changed too. */
   textChanged?: boolean;
@@ -37,14 +39,66 @@ function governingFingerprints(project: Project): Map<string, string> {
   return result;
 }
 
+/** The canonical key a spec reference resolves to in a project's accepted specs. */
+function specKey(project: Project, ref: string): string | undefined {
+  const r = resolveSpecRef(specView(project.specs), ref);
+  if (r.kind === "requirement" || r.kind === "renamed") return `spec:${r.requirement.capability}/${r.requirement.slug}`;
+  if (r.kind === "capability") return `spec:${r.capability.path}`;
+  return undefined;
+}
+
+/** A requirement name carried forward through rename pairs, oldest first. */
+function forward(name: string, pairs: readonly RenamePair[]): string {
+  let current = name;
+  let position = -1;
+  for (;;) {
+    const next = pairs.findIndex((p, i) => i > position && requirementSlug(p.from) === requirementSlug(current));
+    if (next === -1) return current;
+    current = pairs[next]!.to;
+    position = next;
+  }
+}
+
+/**
+ * Changes to the requirements and capabilities architecture cites: their
+ * fingerprints compared like governing text. A requirement renamed by a
+ * change archived in between is a rename, found through the archive.
+ */
+function specChanges(base: Project, current: Project): GoverningChange[] {
+  const before = new Fingerprinter(base, base.views.get());
+  const after = new Fingerprinter(current, current.views.get());
+  const citedKeys = (p: Project): Set<string> =>
+    new Set(p.references.relationshipsIn().flatMap((r) => (r.resolved?.startsWith("spec:") === true ? [r.resolved] : [])));
+  const changes: GoverningChange[] = [];
+  for (const key of [...citedKeys(current)].sort()) {
+    const now = after.dependency(key, CURRENT_NORMALIZER)?.fingerprint;
+    if (now === undefined) continue;
+    const then = before.dependency(key, CURRENT_NORMALIZER)?.fingerprint;
+    if (then !== undefined) {
+      if (then !== now) changes.push({ id: key, kind: "changed" });
+      continue;
+    }
+    const r = resolveSpecRef(specView(current.specs), key.slice(5));
+    const requirement = r.kind === "requirement" || r.kind === "renamed" ? r.requirement : undefined;
+    const pairs = current.specs.archivedRenames.filter((p) => p.capability === requirement?.capability);
+    const old = requirement === undefined ? undefined : [...(base.specs.main.get(requirement.capability)?.requirements.values() ?? [])].find((q) => q.slug !== requirement.slug && requirementSlug(forward(q.name, pairs)) === requirement.slug);
+    if (old === undefined) changes.push({ id: key, kind: "added" });
+    else changes.push({ id: key, kind: "renamed", from: `spec:${old.capability}/${old.slug}`, textChanged: requirementFingerprint(old, CURRENT_NORMALIZER).value !== now });
+  }
+  // Cited before, and resolving to nothing now (not even through a rename): removed.
+  for (const key of [...citedKeys(base)].sort()) if (specKey(current, key.slice(5)) === undefined) changes.push({ id: key, kind: "removed" });
+  return changes;
+}
+
 const consumerKey = (r: ResolvedRelationship): string | undefined =>
   r.source.kind === "unit" ? r.source.id : r.source.kind === "file" && r.kind === "instruction" ? `file:${r.path}` : undefined;
 const isGoverningKind = (r: ResolvedRelationship): boolean => r.kind === "governing" || r.kind === "requires" || r.kind === "instruction";
 
 /**
  * Declared impact of the governing changes between two snapshots of accepted
- * architecture (spec: architecture-freshness, indirect impact). Only
- * governing text counts: an edit to explanatory text changes nothing here.
+ * architecture (spec: architecture-freshness, indirect impact), including
+ * the spec requirements and capabilities it cites. Only governing text
+ * counts: an edit to explanatory text changes nothing here.
  */
 export function diffImpact(base: Project, current: Project): DiffImpact {
   const before = governingFingerprints(base);
@@ -65,12 +119,14 @@ export function diffImpact(base: Project, current: Project): DiffImpact {
   }
   const renamedFrom = new Set(renamedTo.values());
   for (const id of before.keys()) if (!after.has(id) && !renamedFrom.has(id)) changes.push({ id, kind: "removed" });
+  changes.push(...specChanges(base, current));
   changes.sort((a, b) => (a.id < b.id ? -1 : 1));
 
   const relationships = current.references.relationshipsIn();
   // Consumers are affected by a changed, removed, or renamed-and-reworded ID; a pure rename leaves them current.
   const changedIds = new Set(changes.filter((c) => c.kind === "changed" || c.kind === "removed" || (c.kind === "renamed" && c.textChanged === true)).map((c) => c.id));
-  const targetOf = (r: ResolvedRelationship): string | undefined => r.resolved ?? (r.target.kind === "id" ? r.target.id : undefined);
+  // A citation that no longer resolves counts against what it resolved to before.
+  const targetOf = (r: ResolvedRelationship): string | undefined => r.resolved ?? (r.target.kind === "id" ? r.target.id : specKey(base, r.target.ref));
 
   const direct: DiffImpact["direct"] = [];
   const cited: DiffImpact["cited"] = [];

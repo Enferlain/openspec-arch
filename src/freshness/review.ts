@@ -10,11 +10,13 @@ import { resolveSpecRef, specView } from "../references/index.js";
 import { canonicalizer, computeFreshness, type FreshnessReport, type RelationshipStatus, type TriageObligation } from "./index.js";
 import {
   fileState,
+  readState,
   reviewPath,
   serializeReview,
   serializeTriage,
   triagePath,
   writeRecord,
+  type WriteResult,
   type DependencyReview,
   type Outcome,
   type ReviewRecord,
@@ -200,10 +202,10 @@ export type RecordResult = { kind: "recorded"; path: string; dependencies: strin
 export function recordReview(project: Project, request: RecordRequest): RecordResult {
   if (request.outcome === "deferred" && (request.obligation === undefined || request.obligation === "")) return { kind: "refused", reason: "a deferred review needs --obligation <bead>" };
   if (request.outcome !== "deferred" && request.obligation !== undefined) return { kind: "refused", reason: "--obligation goes only with --outcome deferred" };
-  // The record file as it is now; the write is refused if it changes before then.
   const path = reviewPath(request.consumer, request.change);
-  const state = fileState(project.root, path);
   const report = computeFreshness(project);
+  // The record file as it was read for this report: the write is refused if it changed since.
+  const state = readState(report.records, path);
   const presented = presentReview(project, report, request.consumer, request.change);
   if (presented.items.length === 0) return { kind: "refused", reason: `'${request.consumer}' has no governing dependencies${request.change === undefined ? "" : ` in change '${request.change}'`}` };
   if (presented.token !== request.expect) return { kind: "stale" };
@@ -244,14 +246,31 @@ export function recordReview(project: Project, request: RecordRequest): RecordRe
     if (request.outcome === "deferred") entry.obligation = request.obligation!;
     record.dependencies.set(item.dependency, entry);
   }
-  if (writeRecord(project.root, path, serializeReview(record), state) === "stale") return { kind: "stale" };
-  return { kind: "recorded", path, dependencies: chosen.map((c) => c.dependency) };
+  const written = writeRecord(project.root, path, serializeReview(record), state);
+  return written === "written" ? { kind: "recorded", path, dependencies: chosen.map((c) => c.dependency) } : notWritten(written);
+}
+
+function notWritten(result: Exclude<WriteResult, "written">): RecordResult {
+  if (result === "stale") return { kind: "stale" };
+  return { kind: "refused", reason: `another write holds '${result.locked}'; try again, or remove the file if no openspec-arch is running` };
+}
+
+/**
+ * Consumers an earlier triage of the principle named that have not been
+ * reviewed since: still suspect, and carried into the next triage record.
+ */
+function outstandingFor(report: FreshnessReport, principle: string): string[] {
+  return [
+    ...new Set(report.relationships.filter((r) => r.change === undefined && r.dependency === principle && r.status === "suspect" && r.dependencyChanged === true).map((r) => r.consumer)),
+  ].sort();
 }
 
 export interface TriagePresentation {
   obligation?: TriageObligation;
   principle: string;
   consumers: string[];
+  /** Consumers named by an earlier triage and not reviewed since; they stay affected whatever this triage says. */
+  outstanding: string[];
   current?: string;
   token: string;
 }
@@ -262,7 +281,7 @@ export function presentTriage(project: Project, report: FreshnessReport, princip
   const current = dependencyText(project, undefined, principle);
   const fp = obligation?.fingerprint ?? "-";
   const token = createHash("sha256").update([fileState(project.root, triagePath(principle)), fp, ...consumers].join("\n")).digest("hex").slice(0, 16);
-  return { ...(obligation === undefined ? {} : { obligation }), principle, consumers, ...(current === undefined ? {} : { current }), token };
+  return { ...(obligation === undefined ? {} : { obligation }), principle, consumers, outstanding: outstandingFor(report, principle), ...(current === undefined ? {} : { current }), token };
 }
 
 export function recordTriage(
@@ -270,8 +289,8 @@ export function recordTriage(
   request: { principle: string; affected: string[]; reason: string; reviewer: Reviewer; expect: string; now?: Date },
 ): RecordResult {
   const path = triagePath(request.principle);
-  const state = fileState(project.root, path);
   const report = computeFreshness(project);
+  const state = readState(report.records, path);
   const presented = presentTriage(project, report, request.principle);
   if (presented.obligation === undefined) return { kind: "refused", reason: `'${request.principle}' has no open triage obligation` };
   if (presented.token !== request.expect) return { kind: "stale" };
@@ -283,11 +302,13 @@ export function recordTriage(
     fingerprint: presented.obligation.fingerprint,
     normalizer: CURRENT_NORMALIZER,
     affected: request.affected,
+    // An obligation an earlier triage created is cleared only by reviewing it.
+    outstanding: presented.outstanding.filter((c) => !request.affected.includes(c)),
     reason: request.reason,
     reviewer: request.reviewer,
     at: (request.now ?? new Date()).toISOString().replace(/\.\d{3}Z$/, "Z"),
     ...(commit === undefined ? {} : { commit }),
   });
-  if (writeRecord(project.root, path, content, state) === "stale") return { kind: "stale" };
-  return { kind: "recorded", path, dependencies: request.affected };
+  const written = writeRecord(project.root, path, content, state);
+  return written === "written" ? { kind: "recorded", path, dependencies: request.affected } : notWritten(written);
 }

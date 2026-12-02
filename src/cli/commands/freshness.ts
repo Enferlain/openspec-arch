@@ -194,7 +194,10 @@ export const triageCommand: Command = {
             ...indent(presented.current ?? "(not found)", "  "),
             "",
             `Consumers (${presented.consumers.length}):`,
-            ...presented.consumers.map((c) => `  ${c}${presented.obligation!.consumers.includes(c) ? "  (reviewed against older text)" : ""}`),
+            ...presented.consumers.map(
+              (c) =>
+                `  ${c}${presented.outstanding.includes(c) ? "  (named by an earlier triage and not reviewed since; stays affected)" : presented.obligation!.consumers.includes(c) ? "  (reviewed against older text)" : ""}`,
+            ),
             "",
             `To record: ${again} --affected <consumer,…> --reason "<why>" --expect ${presented.token}`,
             `       or: ${again} --none --reason "<why>" --expect ${presented.token}`,

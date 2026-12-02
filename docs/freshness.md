@@ -64,7 +64,7 @@ shows each of `b`'s governing dependencies with its status, where `b` cites it, 
 openspec-arch review b --outcome unchanged --reason "b's rule holds as written" --expect <token>
 ```
 
-records the review in `openspec/.arch/reviews/b.yaml`. If anything changed between showing and recording (either side's fingerprint, or the record file), the write is refused and you're told to review again. Without `--dependency <id>`, every open relationship of the consumer is recorded.
+records the review in `openspec/.arch/reviews/b.yaml`. If anything changed between showing and recording (either side's fingerprint, or the record file), the write is refused and you're told to review again. Writes to the same record are serialized, and each is checked against the file as it was read, so concurrent reviews (by several agents, say) never overwrite one another; the later one is refused and done again. Without `--dependency <id>`, every open relationship of the consumer is recorded.
 
 Outcomes:
 - `revised`: the consumer was changed to fit;
@@ -84,7 +84,7 @@ If `c` relies on `b` and `b` on `a`, a change to `a` makes `b → a` suspect. `c
 openspec-arch impact --diff
 ```
 
-compares the governing text of accepted architecture with a revision (`--since`, default `HEAD`). It lists what changed, the direct consumers, the indirect impact with its path, and other citations (code, tests, beads, explanatory text). An ID renamed through `ids.yaml` is reported as `renamed`. Its consumers are listed only if its governing text changed too, since a pure rename leaves them current. Each consumer appears once, with its shortest path, so even wide graphs are fast.
+compares the governing text of accepted architecture with a revision (`--since`, default `HEAD`), along with the spec requirements and capabilities it cites. It lists what changed, the direct consumers, the indirect impact with its path, and other citations (code, tests, beads, explanatory text). An ID renamed through `ids.yaml` is reported as `renamed`. Its consumers are listed only if its governing text changed too, since a pure rename leaves them current. The same goes for a requirement renamed by a change archived in between. A cited requirement that's gone lists the consumers whose citation it broke. Each consumer appears once, with its shortest path, so even wide graphs are fast.
 
 Reviews survive renames as well: a record kept under an old ID or an old requirement name is found through `ids.yaml` and the requirement's rename history. A record that no longer matches any relationship is reported as an `orphaned-review` advisory.
 
@@ -105,6 +105,8 @@ openspec-arch triage principles.single-writer --affected x,y --reason "only x an
 ```
 
 Recording the triage clears the obligation. The consumers named as affected become suspect, to be reviewed as usual. `--none` records that none is affected.
+
+Only a review clears a consumer's obligation. If the principle changes again before a consumer named by the last triage has been reviewed, the next triage lists it as still affected and carries it into its record (`outstanding`), whatever that triage names.
 
 ## Instruction files
 
@@ -127,13 +129,13 @@ Its records live under `openspec/.arch/reviews/files/`. Enrolled files are also 
 
 ## Changes
 
-A change's overlay units are reviewed in the change's view, and their records live in `openspec/changes/<change>/.arch/reviews/`:
+Each active change, whether it has architecture overlays, spec deltas or both, is evaluated in its own view. That covers the change's overlay units, and the accepted consumers it inherits: if the change rewords `a`'s governing text or modifies a requirement, an accepted `b` that depends on it is suspect in that change's view. Reviews in a change live in `openspec/changes/<change>/.arch/reviews/`:
 
 ```sh
 openspec-arch review b --change my-change
 ```
 
-Until the change has its own record, the accepted record applies, so an overlay that leaves a unit's governing text alone keeps that unit current.
+Until the change has its own record, the accepted record applies, so an overlay that leaves a unit's governing text alone keeps that unit current. An inherited relationship whose state in the change is the same as in accepted architecture is reported once, as accepted.
 
 ## Records
 

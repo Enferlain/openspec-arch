@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { parse as parseYaml, stringify } from "yaml";
 import { diagnostic, type Diagnostic } from "../diagnostics.js";
@@ -49,6 +49,11 @@ export interface TriageRecord {
   normalizer: number;
   /** Consumers judged affected; their relationships to the principle become suspect. */
   affected: string[];
+  /**
+   * Consumers an earlier triage named that were not reviewed since. They
+   * stay affected: a later triage never clears an obligation, only a review does.
+   */
+  outstanding: string[];
   reason: string;
   reviewer: Reviewer;
   at: string;
@@ -102,6 +107,7 @@ export function serializeTriage(record: TriageRecord): string {
     fingerprint: record.fingerprint,
     normalizer: record.normalizer,
     affected: [...new Set(record.affected)].sort(),
+    ...(record.outstanding.length === 0 ? {} : { outstanding: [...new Set(record.outstanding)].sort() }),
     reason: record.reason,
     reviewer: reviewerOut(record.reviewer),
     at: record.at,
@@ -208,6 +214,7 @@ export function parseTriage(path: string, text: string): { record?: TriageRecord
     typeof v["normalizer"] !== "number" ||
     !Array.isArray(v["affected"]) ||
     !v["affected"].every(str) ||
+    (v["outstanding"] !== undefined && (!Array.isArray(v["outstanding"]) || !v["outstanding"].every(str))) ||
     typeof v["reason"] !== "string" ||
     !str(v["at"]) ||
     reviewer === undefined
@@ -220,6 +227,7 @@ export function parseTriage(path: string, text: string): { record?: TriageRecord
     fingerprint: v["fingerprint"],
     normalizer: v["normalizer"],
     affected: v["affected"] as string[],
+    outstanding: (v["outstanding"] as string[] | undefined) ?? [],
     reason: v["reason"],
     reviewer,
     at: v["at"],
@@ -235,14 +243,20 @@ export interface RecordSet {
   /** By records directory key (`""` for accepted, else change name), then consumer. */
   reviews: Map<string, Map<string, ReviewRecord>>;
   triage: Map<string, TriageRecord>;
+  /**
+   * The state (see `fileState`) of each record file as read: a write based on
+   * what was read is refused if the file changed since.
+   */
+  states: Map<string, string>;
   diagnostics: Diagnostic[];
 }
 
 /** Read every review and triage record of the snapshot: accepted, and each named change's. */
 export function readRecords(source: FileSource, changes: string[]): RecordSet {
-  const set: RecordSet = { reviews: new Map(), triage: new Map(), diagnostics: [] };
+  const set: RecordSet = { reviews: new Map(), triage: new Map(), states: new Map(), diagnostics: [] };
   const read = (path: string): string | undefined => {
     const r = source.read(path);
+    if (r.kind === "ok") set.states.set(path, contentState(r.text));
     if (r.kind === "error") set.diagnostics.push(diagnostic("unreadable", "error", `could not read '${path}': ${r.message}; its records were not checked`, path));
     return r.kind === "ok" ? r.text : undefined;
   };
@@ -279,27 +293,57 @@ export function readRecords(source: FileSource, changes: string[]): RecordSet {
 // ---------------------------------------------------------------------------
 // Writing, with stale-write protection
 
-/** A hash of a file's current bytes, or of its absence. */
+const contentState = (content: string | Buffer): string => createHash("sha256").update(content).digest("hex");
+
+/** A hash of a file's current bytes, or `absent`. */
 export function fileState(root: string, path: string): string {
   try {
-    return createHash("sha256").update(readFileSync(join(root, path))).digest("hex");
+    return contentState(readFileSync(join(root, path)));
   } catch {
     return "absent";
   }
 }
 
-/** Write a record atomically, after checking the file is still in the state the caller saw. */
-export function writeRecord(root: string, path: string, content: string, expectedState: string): "written" | "stale" {
-  if (fileState(root, path) !== expectedState) return "stale";
+/** The state a record file had when `records` were read. */
+export const readState = (records: RecordSet, path: string): string => records.states.get(path) ?? "absent";
+
+export type WriteResult = "written" | "stale" | { locked: string };
+
+const LOCK_WAIT_MS = 5000;
+
+/**
+ * Write a record atomically, refusing if the file is no longer in the state
+ * the caller based its content on. Writers of the same record are serialized
+ * by a lock file, so the check and the replacement happen as one step and a
+ * concurrent review can never be overwritten by one built from older data.
+ */
+export function writeRecord(root: string, path: string, content: string, expectedState: string, waitMs = LOCK_WAIT_MS): WriteResult {
   const full = join(root, path);
   mkdirSync(dirname(full), { recursive: true });
-  const temp = `${full}.${process.pid}.tmp`;
-  try {
-    writeFileSync(temp, content);
-    renameSync(temp, full);
-  } catch (error) {
-    rmSync(temp, { force: true });
-    throw error;
+  const lock = `${full}.lock`;
+  const deadline = Date.now() + waitMs;
+  for (;;) {
+    try {
+      closeSync(openSync(lock, "wx"));
+      break;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+      if (Date.now() > deadline) return { locked: `${path}.lock` };
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+    }
   }
-  return "written";
+  try {
+    if (fileState(root, path) !== expectedState) return "stale";
+    const temp = `${full}.${process.pid}.tmp`;
+    try {
+      writeFileSync(temp, content);
+      renameSync(temp, full);
+    } catch (error) {
+      rmSync(temp, { force: true });
+      throw error;
+    }
+    return "written";
+  } finally {
+    rmSync(lock, { force: true });
+  }
 }

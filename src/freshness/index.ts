@@ -70,8 +70,22 @@ export interface FreshnessReport {
 
 const hash = (value: unknown): string => `sha256:${createHash("sha256").update(JSON.stringify(value)).digest("hex")}`;
 
+/**
+ * Fingerprints by parsed unit or requirement and normalizer. Views share the
+ * accepted units they inherit, so each is fingerprinted once however many
+ * changes are evaluated.
+ */
+const memo = new WeakMap<object, Map<number, string>>();
+function memoized(key: object, normalizer: number, compute: () => string): string {
+  let byNormalizer = memo.get(key);
+  if (byNormalizer === undefined) memo.set(key, (byNormalizer = new Map()));
+  let value = byNormalizer.get(normalizer);
+  if (value === undefined) byNormalizer.set(normalizer, (value = compute()));
+  return value;
+}
+
 /** Fingerprints of consumers and dependencies within one view. */
-class Fingerprinter {
+export class Fingerprinter {
   private readonly docOf = new Map<string, ParsedDocument>();
 
   constructor(
@@ -89,7 +103,7 @@ class Fingerprinter {
   private governing(id: string, normalizer: number): string | undefined {
     const unit = this.view.set.units.get(id);
     const doc = this.docOf.get(id);
-    return unit === undefined || doc === undefined ? undefined : governingFingerprint(doc, unit, normalizer).value;
+    return unit === undefined || doc === undefined ? undefined : memoized(unit, normalizer, () => governingFingerprint(doc, unit, normalizer).value);
   }
 
   consumer(consumer: string, normalizer: number): string | undefined {
@@ -107,11 +121,12 @@ class Fingerprinter {
     }
     const r = resolveSpecRef(specView(this.project.specs, this.view.change), key.slice(5));
     if (r.kind === "requirement" || r.kind === "renamed" || (r.kind === "pending" && r.requirement !== undefined)) {
-      return { fingerprint: requirementFingerprint(r.requirement!, normalizer).value, slice: "spec" };
+      const requirement = r.requirement!;
+      return { fingerprint: memoized(requirement, normalizer, () => requirementFingerprint(requirement, normalizer).value), slice: "spec" };
     }
     const capability = r.kind === "capability" ? r.capability : r.kind === "pending" ? r.capability : undefined;
     if (capability === undefined) return undefined;
-    const fps = [...capability.requirements.values()].map((req) => [req.name, requirementFingerprint(req, normalizer).value]).sort();
+    const fps = [...capability.requirements.values()].map((req) => [req.name, memoized(req, normalizer, () => requirementFingerprint(req, normalizer).value)]).sort();
     return { fingerprint: hash(["capability", fps]), slice: "spec" };
   }
 }
@@ -138,9 +153,12 @@ const isFreshnessRelationship = (r: ResolvedRelationship): boolean => r.kind ===
  * snapshot as everything else.
  */
 export function computeFreshness(project: Project, records?: RecordSet): FreshnessReport {
-  const changes = [...project.architecture.overlays.keys()].sort();
+  // Every active change: with architecture overlays, spec deltas, or both.
+  const changes = [...new Set([...project.architecture.overlays.keys(), ...project.specs.deltas.keys()])].sort();
   const recordSet = records ?? readRecords(project.source, changes);
   const relationships: RelationshipStatus[] = [];
+  /** Positions in `relationships` of accepted consumers evaluated in a change's view. */
+  const inherited = new Set<number>();
   const triage: TriageObligation[] = [];
   const diagnostics: Diagnostic[] = [...recordSet.diagnostics];
 
@@ -166,23 +184,26 @@ export function computeFreshness(project: Project, records?: RecordSet): Freshne
     };
     const own = index(recordSet.reviews.get(change ?? ""));
     const accepted = index(recordSet.reviews.get(""));
+    // Every relationship in effect in the view: in a change, its own overlay
+    // units and the accepted consumers it inherits, which a proposed change to
+    // what they depend on can make suspect.
     const inView = project.references.relationshipsIn(change).filter(isFreshnessRelationship);
-    // Accepted view: every consumer outside overlays. A change: only its own overlay units.
-    const relevant = change === undefined ? inView : inView.filter((r) => r.source.kind === "unit" && r.source.change === change);
 
-    const grouped = new Map<string, { consumer: string; dependency: string; resolved: boolean; locations: { path: string; line: number }[] }>();
-    for (const r of relevant) {
+    const grouped = new Map<string, { consumer: string; dependency: string; resolved: boolean; own: boolean; locations: { path: string; line: number }[] }>();
+    for (const r of inView) {
       const consumer = consumerOf(r);
       if (consumer === undefined) continue;
       const dependency = r.resolved ?? (r.target.kind === "id" ? r.target.id : `spec:${r.target.ref}`);
       const key = `${consumer}\0${dependency}`;
-      const entry = grouped.get(key) ?? { consumer, dependency, resolved: r.resolved !== undefined, locations: [] };
+      const own = change !== undefined && r.source.kind === "unit" && r.source.change === change;
+      const entry = grouped.get(key) ?? { consumer, dependency, resolved: r.resolved !== undefined, own, locations: [] };
       entry.locations.push({ path: r.path, line: r.line });
       grouped.set(key, entry);
     }
 
     for (const g of [...grouped.values()].sort((a, b) => (a.consumer < b.consumer ? -1 : a.consumer > b.consumer ? 1 : a.dependency < b.dependency ? -1 : 1))) {
       const base = { ...(change === undefined ? {} : { change }), consumer: g.consumer, dependency: g.dependency, principle: principles.has(g.dependency), locations: g.locations };
+      if (change !== undefined && !g.own) inherited.add(relationships.length);
       if (!g.resolved) {
         relationships.push({ ...base, slice: g.dependency.startsWith("spec:") ? "spec" : "contract", status: "broken" });
         continue;
@@ -225,7 +246,7 @@ export function computeFreshness(project: Project, records?: RecordSet): Freshne
         // names it, and it stays suspect until it is reviewed against the
         // triaged text or later, even if the principle changes again meanwhile.
         const t = recordSet.triage.get(g.dependency);
-        dependencyChanged = t !== undefined && t.affected.includes(g.consumer) && record.fingerprint !== t.fingerprint;
+        dependencyChanged = t !== undefined && (t.affected.includes(g.consumer) || t.outstanding.includes(g.consumer)) && record.fingerprint !== t.fingerprint;
       }
       const status: Status = consumerChanged || dependencyChanged ? "suspect" : record.outcome === "deferred" ? "deferred" : record.outcome === "escalated" ? "escalated" : "current";
       relationships.push({
@@ -272,11 +293,25 @@ export function computeFreshness(project: Project, records?: RecordSet): Freshne
     }
   }
 
+  // Impact and cycles over each view's whole graph; then what a change's view
+  // shows exactly as accepted architecture does is reported once, as accepted.
   const { indirect, cycles } = indirectImpact(relationships);
   for (const cycle of cycles) {
     diagnostics.push(diagnostic("dependency-cycle", "warning", `governing dependencies form a cycle: ${[...cycle, cycle[0]].join(" → ")}`, "openspec/architecture", { ids: cycle }));
   }
-  return { relationships, triage, indirect, cycles, records: recordSet, diagnostics };
+  const state = (r: RelationshipStatus): string =>
+    JSON.stringify([r.status, r.consumerChanged, r.dependencyChanged, r.consumerFingerprint, r.dependencyFingerprint, r.currentConsumerFingerprint, r.currentDependencyFingerprint, r.record]);
+  const acceptedState = new Map(relationships.filter((r) => r.change === undefined).map((r) => [`${r.consumer}\0${r.dependency}`, state(r)]));
+  const shown = relationships.filter((r, i) => !inherited.has(i) || acceptedState.get(`${r.consumer}\0${r.dependency}`) !== state(r));
+  const acceptedImpact = new Set(indirect.filter((x) => x.change === undefined).map((x) => x.path.join("\0")));
+  return {
+    relationships: shown,
+    triage,
+    indirect: indirect.filter((x) => x.change === undefined || !acceptedImpact.has(x.path.join("\0"))),
+    cycles,
+    records: recordSet,
+    diagnostics,
+  };
 }
 
 /** Canonical names in a view: IDs through ids.yaml renames, spec keys through requirement renames. */
@@ -340,7 +375,8 @@ export function indirectImpact(relationships: RelationshipStatus[]): { indirect:
         queue.push(next);
       }
     }
-    for (const cycle of findCycles(inView.map((r) => [r.consumer, r.dependency] as const))) cycles.set(`${change}\0${cycle.join(",")}`, cycle);
+    // A cycle is reported once, whichever views it appears in.
+    for (const cycle of findCycles(inView.map((r) => [r.consumer, r.dependency] as const))) if (!cycles.has(cycle.join(","))) cycles.set(cycle.join(","), cycle);
   }
   return { indirect: indirect.sort((a, b) => a.path.length - b.path.length || (a.consumer < b.consumer ? -1 : a.consumer > b.consumer ? 1 : 0)), cycles: [...cycles.values()] };
 }
@@ -348,31 +384,46 @@ export function indirectImpact(relationships: RelationshipStatus[]): { indirect:
 /**
  * Cycles in a dependency graph (edges consumer → dependency), each once,
  * rotated to start at its smallest node and listed in dependency direction.
- * A depth-first search: every back edge closes one cycle.
+ * A depth-first search: every back edge closes one cycle. Iterative, so a
+ * long dependency chain cannot exhaust the call stack; linear in the graph.
  */
 export function findCycles(edges: readonly (readonly [string, string])[]): string[][] {
   const out = new Map<string, string[]>();
   for (const [from, to] of edges) out.set(from, [...(out.get(from) ?? []), to]);
   const state = new Map<string, "open" | "done">();
-  const stack: string[] = [];
   const cycles = new Map<string, string[]>();
-  const visit = (node: string): void => {
-    state.set(node, "open");
-    stack.push(node);
-    for (const next of out.get(node) ?? []) {
-      const s = state.get(next);
+  for (const root of [...out.keys()].sort()) {
+    if (state.has(root)) continue;
+    const stack: string[] = [root];
+    const position = new Map<string, number>([[root, 0]]);
+    const next = [0];
+    state.set(root, "open");
+    while (stack.length > 0) {
+      const node = stack[stack.length - 1]!;
+      const targets = out.get(node) ?? [];
+      const i = next[next.length - 1]!;
+      if (i === targets.length) {
+        stack.pop();
+        next.pop();
+        position.delete(node);
+        state.set(node, "done");
+        continue;
+      }
+      next[next.length - 1] = i + 1;
+      const target = targets[i]!;
+      const s = state.get(target);
       if (s === "open") {
-        const cycle = stack.slice(stack.indexOf(next));
+        const cycle = stack.slice(position.get(target)!);
         const min = [...cycle].sort()[0]!;
         const rotated = [...cycle.slice(cycle.indexOf(min)), ...cycle.slice(0, cycle.indexOf(min))];
         cycles.set(rotated.join(","), rotated);
       } else if (s === undefined) {
-        visit(next);
+        state.set(target, "open");
+        position.set(target, stack.length);
+        stack.push(target);
+        next.push(0);
       }
     }
-    stack.pop();
-    state.set(node, "done");
-  };
-  for (const node of [...out.keys()].sort()) if (!state.has(node)) visit(node);
+  }
   return [...cycles.values()];
 }
