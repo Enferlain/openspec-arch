@@ -4,6 +4,7 @@
 import { diagnostic, type Diagnostic } from "../diagnostics.js";
 import type { ArchitectureSnapshot } from "../documents/index.js";
 import type { Unit } from "../documents/parse.js";
+import { ViewCache } from "../model/view.js";
 import { resolveRename } from "../documents/registry.js";
 import type { SpecSnapshot } from "../integrations/openspec/specs.js";
 import type { BeadsRead } from "../integrations/beads/index.js";
@@ -35,16 +36,8 @@ export interface ReferenceInputs {
   specs: SpecSnapshot;
   code: CodeScan;
   beads: BeadsRead;
-}
-
-/**
- * Units visible from a change. Until the full change view of task 4.3 exists,
- * a change sees accepted units with its own overlay units on top.
- */
-function unitsFor(architecture: ArchitectureSnapshot, change: string | undefined): Map<string, Unit> {
-  if (change === undefined) return architecture.accepted.units;
-  const overlay = architecture.overlays.get(change);
-  return overlay === undefined ? architecture.accepted.units : new Map([...architecture.accepted.units, ...overlay.units]);
+  /** Architecture views to resolve against; built from `architecture` when absent. */
+  views?: ViewCache;
 }
 
 const sourceChange = (r: Relationship): string | undefined => (r.source.kind === "unit" ? r.source.change : undefined);
@@ -67,13 +60,14 @@ export function buildReferenceIndex(inputs: ReferenceInputs): ReferenceIndex {
   all.push(...inputs.code.relationships);
   if (inputs.beads.kind === "ok") all.push(...beadRelationships(inputs.beads.beads));
 
-  const views = new Map<string, SpecView>();
+  const views = inputs.views ?? new ViewCache(architecture);
+  const specViews = new Map<string, SpecView>();
   const viewFor = (change: string | undefined): SpecView => {
     const key = change ?? "";
-    let view = views.get(key);
+    let view = specViews.get(key);
     if (view === undefined) {
       view = specView(specs, change);
-      views.set(key, view);
+      specViews.set(key, view);
     }
     return view;
   };
@@ -84,7 +78,7 @@ export function buildReferenceIndex(inputs: ReferenceInputs): ReferenceIndex {
     const live = r.source.kind === "bead" ? " (bead data read live)" : "";
     const report = (code: string, severity: "error" | "warning", message: string, ids?: string[]): void =>
       void diagnostics.push(diagnostic(code, severity, `${message}${live}`, r.path, { line: r.line, ids }));
-    const resolved = resolveTarget(r.target, unitsFor(architecture, change), architecture, viewFor(change), report);
+    const resolved = resolveTarget(r.target, views.get(change).set.units, architecture, viewFor(change), report);
     relationships.push(resolved === undefined ? r : { ...r, resolved });
   }
 

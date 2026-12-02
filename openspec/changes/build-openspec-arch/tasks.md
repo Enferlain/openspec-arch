@@ -25,9 +25,9 @@
 
 ## 4. Fingerprints and project model
 
-- [ ] 4.1 Implement the canonical renderer and `normalizer: 1` (D5), including requires-set inclusion and spec-requirement blocks; verify tests for rewrap, code-indentation, list-nesting and requires-order scenarios
-- [ ] 4.2 Implement `FileSource` for working tree, Git index and revision, and the content-hash parse cache under the Git path (D4); verify tests that the same model is produced from each source for a committed, unmodified tree
-- [ ] 4.3 Implement the project model with accepted tree, whole-document overlays that hide every ID of the replaced document, change-scoped resolution and cross-change notices (D6); verify tests for overlay isolation with two changes, an overlay removing a section, and a section moved between overlaid documents
+- [x] 4.1 Implement the canonical renderer and `normalizer: 1` (D5), including requires-set inclusion and spec-requirement blocks; verify tests for rewrap, code-indentation, list-nesting and requires-order scenarios
+- [x] 4.2 Implement `FileSource` for working tree, Git index and revision, and the content-hash parse cache under the Git path (D4); verify tests that the same model is produced from each source for a committed, unmodified tree
+- [x] 4.3 Implement the project model with accepted tree, whole-document overlays that hide every ID of the replaced document, change-scoped resolution and cross-change notices (D6); verify tests for overlay isolation with two changes, an overlay removing a section, and a section moved between overlaid documents
 
 ## 5. Validation
 

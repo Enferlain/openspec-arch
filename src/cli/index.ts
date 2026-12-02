@@ -1,10 +1,11 @@
 #!/usr/bin/env node
-import { readFileSync, realpathSync } from "node:fs";
+import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { ExitCode } from "./exit-codes.js";
 import { impactCommand } from "./commands/impact.js";
 import { emit } from "./output.js";
 import type { Command, Io } from "./types.js";
+import { packageVersion } from "../version.js";
 
 export type { Command, Io } from "./types.js";
 
@@ -12,9 +13,7 @@ export type { Command, Io } from "./types.js";
 export const commands: Command[] = [impactCommand];
 
 export function version(): string {
-  const pkgUrl = new URL("../../package.json", import.meta.url);
-  const pkg = JSON.parse(readFileSync(pkgUrl, "utf8")) as { version: string };
-  return pkg.version;
+  return packageVersion();
 }
 
 export function helpText(): string {

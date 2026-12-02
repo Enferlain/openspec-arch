@@ -7,6 +7,7 @@ import { frontmatter } from "micromark-extension-frontmatter";
 import { gfm } from "micromark-extension-gfm";
 import { parse as parseYaml } from "yaml";
 import { diagnostic, type Diagnostic } from "../diagnostics.js";
+import { parseCacheKey, type ParseCache } from "./cache.js";
 import { isValidId, parseIdComment } from "./ids.js";
 
 /** Where a document lives (spec: architecture-documents, architecture location). */
@@ -77,9 +78,20 @@ export function parseMarkdown(source: string): Root {
 const startLine = (n: { position?: { start: { line: number } } | undefined }): number => n.position?.start.line ?? 0;
 const endLine = (n: { position?: { end: { line: number } } | undefined }): number => n.position?.end.line ?? 0;
 
-export function parseDocument(path: string, relPath: string, location: DocumentLocation, source: string): ParsedDocument {
-  const diagnostics: Diagnostic[] = [];
+/** Parse Markdown through a cache when one is given. */
+export function parseMarkdownCached(source: string, cache?: ParseCache): Root {
+  if (cache === undefined) return parseMarkdown(source);
+  const key = parseCacheKey(source);
+  const hit = cache.get(key);
+  if (hit !== undefined) return hit;
   const root = parseMarkdown(source);
+  cache.set(key, root);
+  return root;
+}
+
+export function parseDocument(path: string, relPath: string, location: DocumentLocation, source: string, cache?: ParseCache): ParsedDocument {
+  const diagnostics: Diagnostic[] = [];
+  const root = parseMarkdownCached(source, cache);
   const doc: ParsedDocument = { path, relPath, location, source, root, sections: [], diagnostics };
 
   // Frontmatter.

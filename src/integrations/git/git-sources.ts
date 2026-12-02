@@ -1,0 +1,175 @@
+import { execFileSync } from "node:child_process";
+import type { FileSource, ListResult, ReadFailure, ReadResult } from "./file-source.js";
+
+/**
+ * Snapshots read from Git: the index (what a commit would contain) and a
+ * revision (what CI checks). Together with the working tree they give every
+ * command one consistent view of the repository (design D4; spec:
+ * architecture-validation, snapshot-consistent resolution).
+ *
+ * Symbolic links (mode 120000) and submodules (160000) are skipped, matching
+ * the working-tree source, which does not follow links either.
+ */
+
+interface Entry {
+  mode: string;
+  sha: string;
+  path: string;
+}
+
+function git(root: string, args: string[], input?: Buffer): Buffer {
+  return execFileSync("git", args, {
+    cwd: root,
+    input,
+    maxBuffer: 1024 * 1024 * 1024,
+    stdio: ["pipe", "pipe", "pipe"],
+    // A caller's GIT_DIR/GIT_INDEX_FILE (e.g. inside a hook) is exactly the
+    // repository and index the hook means, so the environment is kept.
+  });
+}
+
+const errorMessage = (error: unknown): string => {
+  const e = error as { stderr?: Buffer; message?: string };
+  const stderr = e.stderr?.toString("utf8").trim();
+  return stderr !== undefined && stderr !== "" ? (stderr.split("\n")[0] ?? stderr) : (e.message ?? String(error));
+};
+
+/** Read many blobs in one `git cat-file --batch` call. */
+function readBlobs(root: string, shas: string[]): Map<string, Buffer> {
+  const result = new Map<string, Buffer>();
+  const unique = [...new Set(shas)];
+  if (unique.length === 0) return result;
+  const out = git(root, ["cat-file", "--batch"], Buffer.from(`${unique.join("\n")}\n`));
+  let offset = 0;
+  while (offset < out.length) {
+    const newline = out.indexOf(0x0a, offset);
+    if (newline === -1) break;
+    const header = out.subarray(offset, newline).toString("utf8");
+    offset = newline + 1;
+    const parts = header.split(" ");
+    if (parts[1] === "missing") continue;
+    const size = Number(parts[2]);
+    result.set(parts[0]!, out.subarray(offset, offset + size));
+    offset += size + 1;
+  }
+  return result;
+}
+
+abstract class GitSource implements FileSource {
+  private entries: Map<string, Entry> | undefined;
+  private unmerged: string[] = [];
+  private failure: string | undefined;
+  private readonly blobs = new Map<string, Buffer>();
+
+  constructor(readonly root: string) {}
+
+  protected abstract loadEntries(): { entries: Entry[]; unmerged: string[] };
+
+  private ensure(): Map<string, Entry> {
+    if (this.entries !== undefined) return this.entries;
+    try {
+      const { entries, unmerged } = this.loadEntries();
+      this.entries = new Map(entries.map((e) => [e.path, e]));
+      this.unmerged = unmerged;
+    } catch (error) {
+      this.failure = errorMessage(error);
+      this.entries = new Map();
+    }
+    return this.entries;
+  }
+
+  list(dir: string): ListResult {
+    const entries = this.ensure();
+    if (this.failure !== undefined) return { files: [], failures: [{ path: dir, message: this.failure }], skipped: [] };
+    const prefix = dir === "" || dir.endsWith("/") ? dir : `${dir}/`;
+    const files: string[] = [];
+    const skipped: ReadFailure[] = [];
+    for (const entry of entries.values()) {
+      if (!entry.path.startsWith(prefix)) continue;
+      if (entry.mode === "120000") skipped.push({ path: entry.path, message: "symbolic link not followed" });
+      else if (entry.mode === "160000") skipped.push({ path: entry.path, message: "submodule not followed" });
+      else files.push(entry.path);
+    }
+    const failures = this.unmerged.filter((p) => p.startsWith(prefix)).map((path) => ({ path, message: "unmerged (conflicted) in the index" }));
+    // Load every listed file's content in one batch; reads that follow are served from memory.
+    const wanted = files.map((p) => entries.get(p)!.sha).filter((sha) => !this.blobs.has(sha));
+    try {
+      for (const [sha, content] of readBlobs(this.root, wanted)) this.blobs.set(sha, content);
+    } catch {
+      // Individual reads will retry and report their own failures.
+    }
+    files.sort();
+    skipped.sort((a, b) => (a.path < b.path ? -1 : 1));
+    return { files, failures, skipped };
+  }
+
+  read(path: string): ReadResult {
+    const entries = this.ensure();
+    if (this.failure !== undefined) return { kind: "error", message: this.failure };
+    if (this.unmerged.includes(path)) return { kind: "error", message: "unmerged (conflicted) in the index" };
+    const entry = entries.get(path);
+    if (entry === undefined || entry.mode === "120000" || entry.mode === "160000") return { kind: "missing" };
+    let blob = this.blobs.get(entry.sha);
+    if (blob === undefined) {
+      try {
+        blob = readBlobs(this.root, [entry.sha]).get(entry.sha);
+      } catch (error) {
+        return { kind: "error", message: errorMessage(error) };
+      }
+      if (blob === undefined) return { kind: "error", message: `blob ${entry.sha} is missing from the repository` };
+      this.blobs.set(entry.sha, blob);
+    }
+    return { kind: "ok", text: blob.toString("utf8") };
+  }
+}
+
+/** The Git index: the snapshot a commit would record. Validation for pre-commit reads this. */
+export class IndexSource extends GitSource {
+  protected loadEntries(): { entries: Entry[]; unmerged: string[] } {
+    const out = git(this.root, ["ls-files", "--stage", "-z"]).toString("utf8");
+    const entries: Entry[] = [];
+    const unmerged = new Set<string>();
+    for (const record of out.split("\0")) {
+      if (record === "") continue;
+      const tab = record.indexOf("\t");
+      const [mode, sha, stage] = record.slice(0, tab).split(" ");
+      const path = record.slice(tab + 1);
+      if (stage !== "0") unmerged.add(path);
+      else entries.push({ mode: mode!, sha: sha!, path });
+    }
+    return { entries, unmerged: [...unmerged].sort() };
+  }
+}
+
+/** A committed revision. CI and `--since` comparisons read this. */
+export class RevisionSource extends GitSource {
+  constructor(
+    root: string,
+    readonly revision: string,
+  ) {
+    super(root);
+  }
+
+  protected loadEntries(): { entries: Entry[]; unmerged: string[] } {
+    const out = git(this.root, ["ls-tree", "-r", "-z", "--full-tree", this.revision]).toString("utf8");
+    const entries: Entry[] = [];
+    for (const record of out.split("\0")) {
+      if (record === "") continue;
+      const tab = record.indexOf("\t");
+      const [mode, type, sha] = record.slice(0, tab).split(" ");
+      if (type !== "blob" && type !== "commit") continue;
+      entries.push({ mode: mode!, sha: sha!, path: record.slice(tab + 1) });
+    }
+    return { entries, unmerged: [] };
+  }
+}
+
+/** `git rev-parse --git-path <name>` resolved against `root`, or undefined outside a repository. */
+export function gitPath(root: string, name: string): string | undefined {
+  try {
+    const out = execFileSync("git", ["rev-parse", "--path-format=absolute", "--git-path", name], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+    return out.trim();
+  } catch {
+    return undefined;
+  }
+}

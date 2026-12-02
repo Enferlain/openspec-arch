@@ -2,11 +2,13 @@ import { existsSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { readConfig, type ArchConfig } from "../config.js";
 import type { Diagnostic } from "../diagnostics.js";
-import { readArchitecture, type ArchitectureSnapshot } from "../documents/index.js";
+import { DiskParseCache, readArchitecture, type ArchitectureSnapshot, type ParseCache } from "../documents/index.js";
+import { gitPath } from "../integrations/git/git-sources.js";
 import { listBeads, type BeadsRead } from "../integrations/beads/index.js";
 import { WorkingTreeSource, type FileSource } from "../integrations/git/file-source.js";
 import { readSpecs, type SpecSnapshot } from "../integrations/openspec/specs.js";
 import { buildReferenceIndex, scanCode, type ReferenceIndex } from "../references/index.js";
+import { ViewCache } from "./view.js";
 
 /**
  * Whether `dir` is an OpenSpec project root: it has an `openspec/` directory
@@ -41,6 +43,7 @@ export interface Project {
   config: ArchConfig;
   architecture: ArchitectureSnapshot;
   specs: SpecSnapshot;
+  views: ViewCache;
   references: ReferenceIndex;
   diagnostics: Diagnostic[];
 }
@@ -51,25 +54,36 @@ export interface LoadOptions {
   bdBin?: string;
   env?: NodeJS.ProcessEnv;
   source?: FileSource;
+  /** Parse cache; by default one under the Git directory (`false` disables it). */
+  cache?: ParseCache | false;
 }
 
 /** Load the project's architecture, specs and references from one snapshot (the working tree by default). */
 export async function loadProject(root: string, options: LoadOptions = {}): Promise<Project> {
   const source = options.source ?? new WorkingTreeSource(root);
   const { config, diagnostics: configDiagnostics } = readConfig(source);
-  const architecture = readArchitecture(source);
+  const cacheDir = options.cache === undefined ? gitPath(root, "openspec-arch/cache") : undefined;
+  const cache = options.cache === false ? undefined : (options.cache ?? (cacheDir === undefined ? undefined : new DiskParseCache(cacheDir)));
+  const architecture = readArchitecture(source, cache === undefined ? {} : { cache });
   const specs = readSpecs(source);
   const code = scanCode(source, config);
   const beadOptions = { cwd: root, ...(options.bdBin === undefined ? {} : { bin: options.bdBin }), ...(options.env === undefined ? {} : { env: options.env }) };
   const beads: BeadsRead = options.beads === false ? { kind: "unavailable", reason: "bead reading disabled" } : await listBeads(beadOptions);
-  const references = buildReferenceIndex({ architecture, specs, code, beads });
+  const views = new ViewCache(architecture);
+  const references = buildReferenceIndex({ architecture, specs, code, beads, views });
+  // A change's own problems show only in its full view (e.g. an overlay
+  // section that duplicates an unreplaced accepted document); accepted
+  // documents' diagnostics are reported once, from the accepted view.
+  const changeDiagnostics = [...architecture.overlays.keys()].flatMap((change) =>
+    views.get(change).set.diagnostics.filter((d) => d.path.startsWith(`openspec/changes/${change}/`)),
+  );
   const diagnostics = [
     ...configDiagnostics,
     ...architecture.diagnostics,
-    ...architecture.accepted.diagnostics,
-    ...[...architecture.overlays.values()].flatMap((s) => s.diagnostics),
+    ...views.get().set.diagnostics,
+    ...changeDiagnostics,
     ...architecture.registry.diagnostics,
     ...references.diagnostics,
   ];
-  return { root, source, config, architecture, specs, references, diagnostics };
+  return { root, source, config, architecture, specs, views, references, diagnostics };
 }

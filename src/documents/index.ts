@@ -3,11 +3,13 @@
  */
 import { diagnostic, type Diagnostic } from "../diagnostics.js";
 import type { FileSource, ReadFailure } from "../integrations/git/file-source.js";
+import type { ParseCache } from "./cache.js";
 import { discoverArchitectureFiles, REGISTRY_PATH } from "./discover.js";
 import { parseDocument, type ParsedDocument } from "./parse.js";
 import { emptyRegistry, parseRegistry, type IdRegistry } from "./registry.js";
 import { buildDocumentSet, type DocumentSet } from "./tree.js";
 
+export * from "./cache.js";
 export * from "./discover.js";
 export * from "./ids.js";
 export * from "./parse.js";
@@ -25,8 +27,13 @@ export interface ArchitectureSnapshot {
   diagnostics: Diagnostic[];
 }
 
+export interface ReadOptions {
+  /** Cache of parsed Markdown; see `cache.ts`. */
+  cache?: ParseCache;
+}
+
 /** Read and structure every architecture document and the ID registry from one snapshot. */
-export function readArchitecture(source: FileSource): ArchitectureSnapshot {
+export function readArchitecture(source: FileSource, options: ReadOptions = {}): ArchitectureSnapshot {
   const discovery = discoverArchitectureFiles(source);
   const unread: ReadFailure[] = [...discovery.failures];
   const accepted: ParsedDocument[] = [];
@@ -39,7 +46,7 @@ export function readArchitecture(source: FileSource): ArchitectureSnapshot {
       unread.push({ path: file.path, message: result.message });
       continue;
     }
-    const doc = parseDocument(file.path, file.relPath, file.location, result.text);
+    const doc = parseDocument(file.path, file.relPath, file.location, result.text, options.cache);
     if (file.location.kind === "accepted") {
       accepted.push(doc);
     } else {
