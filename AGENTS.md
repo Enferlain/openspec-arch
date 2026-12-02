@@ -1,5 +1,24 @@
 # Agent Instructions
 
+## This project
+
+openspec-arch is an OpenSpec extension for persistent, addressable architecture: stable IDs and `§id` citations, `What holds` governing text, freshness and review tracking, and (later) acceptance, context and harness adapters. See [README.md](README.md) for status.
+
+- **Design:** [proposal](docs/proposal/openspec-arch-proposal.md); the OpenSpec change [`build-openspec-arch`](openspec/changes/build-openspec-arch/) holds the specs, `design.md` (decisions D1–D13) and `tasks.md`. Work goes one task group at a time; each group has a bead under the epic `openspec-arch-ztg`.
+- **User docs:** [documents](docs/documents.md), [references](docs/references.md), [validation](docs/validation.md), [freshness](docs/freshness.md). Their examples are checked by `tests/docs/examples.test.ts`; keep them in step with behavior changes.
+- **Code:** TypeScript (strict, ESM) in `src/`: `cli/` (commands), `documents/`, `references/`, `fingerprints/`, `freshness/`, `validation/`, `model/` (project loading, views), `integrations/` (Git sources and hooks, OpenSpec specs, beads). `authority/`, `context/`, `maintenance/`, `migration/` and `adapters/` are stubs for later task groups.
+- **Commands** (Node ≥ 20.19, pnpm):
+
+  ```bash
+  pnpm install
+  pnpm build        # compile to dist/
+  pnpm test         # builds, then runs vitest
+  pnpm typecheck
+  node dist/cli/index.js --help
+  ```
+
+- **Tests:** a fix for a reported bug gets a regression test under `tests/regressions/` that fails on the code before the fix. Test repositories come from `tests/helpers/git-repo.ts`, which isolates them from the caller's `GIT_*` environment.
+
 This project uses **bd** (beads) for issue tracking. Run `bd prime` for full workflow context.
 
 > **Architecture in one line:** Issues live in a local Dolt database
