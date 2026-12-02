@@ -135,3 +135,42 @@ describe("parse cache", () => {
     expect(repo.git("status", "--porcelain")).toBe("");
   });
 });
+
+describe("review findings 2026-12-02 (group 4)", () => {
+  it("reads only the project's subtree, relative to it, when the project is in a subdirectory of its repository", () => {
+    repo = createTestRepo({
+      "openspec/architecture/top.md": "---\nid: top\n---\n",
+      "sub/proj/openspec/architecture/sub.md": "---\nid: sub\n---\n",
+    });
+    const root = join(repo.root, "sub/proj");
+    for (const source of [new WorkingTreeSource(root), new IndexSource(root), new RevisionSource(root, "HEAD")]) {
+      expect(source.list("openspec/architecture").files).toEqual(["openspec/architecture/sub.md"]);
+      expect(source.read("openspec/architecture/sub.md").kind).toBe("ok");
+    }
+  });
+
+  it("never takes a revision starting with '-' as a git option", () => {
+    repo = createTestRepo({ "a.md": "x\n" });
+    const source = new RevisionSource(repo.root, "--output=/tmp/should-not-exist");
+    expect(source.list("").failures).toHaveLength(1);
+  });
+
+  it("reports accepted-document problems that appear only in a change's view", async () => {
+    repo = createTestRepo({
+      "openspec/architecture/area/index.md": "---\nid: area\n---\n",
+      "openspec/architecture/area/a.md": "---\nid: area.a\n---\n",
+      "openspec/changes/c1/architecture/area/index.md": "---\nid: area2\n---\n",
+    });
+    const project = await loadProject(repo.root, { beads: false });
+    expect(project.diagnostics.map((d) => [d.code, d.path, d.message.startsWith("in change 'c1': ")])).toEqual([
+      ["id-prefix-mismatch", "openspec/architecture/area/a.md", true],
+    ]);
+  });
+
+  it("keys the parse cache on the installed parser versions", async () => {
+    const { installedParserVersions } = await import("../../src/documents/cache.js");
+    const versions = installedParserVersions();
+    expect(versions).toContain("mdast-util-from-markdown@");
+    expect(versions).not.toContain("@unknown");
+  });
+});

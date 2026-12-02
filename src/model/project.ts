@@ -71,11 +71,17 @@ export async function loadProject(root: string, options: LoadOptions = {}): Prom
   const beads: BeadsRead = options.beads === false ? { kind: "unavailable", reason: "bead reading disabled" } : await listBeads(beadOptions);
   const views = new ViewCache(architecture);
   const references = buildReferenceIndex({ architecture, specs, code, beads, views });
-  // A change's own problems show only in its full view (e.g. an overlay
-  // section that duplicates an unreplaced accepted document); accepted
-  // documents' diagnostics are reported once, from the accepted view.
+  // A change's own problems show only in its full view: an overlay section
+  // duplicating an unreplaced accepted document, or accepted documents whose
+  // area index the change renames. Diagnostics the accepted view already
+  // reports are not repeated; the rest are labelled with their change.
+  const key = (d: Diagnostic): string => JSON.stringify([d.code, d.path, d.line, d.message]);
+  const acceptedKeys = new Set(views.get().set.diagnostics.map(key));
   const changeDiagnostics = [...architecture.overlays.keys()].flatMap((change) =>
-    views.get(change).set.diagnostics.filter((d) => d.path.startsWith(`openspec/changes/${change}/`)),
+    views
+      .get(change)
+      .set.diagnostics.filter((d) => !acceptedKeys.has(key(d)))
+      .map((d) => (d.path.startsWith(`openspec/changes/${change}/`) ? d : { ...d, message: `in change '${change}': ${d.message}` })),
   );
   const diagnostics = [
     ...configDiagnostics,

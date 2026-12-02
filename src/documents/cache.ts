@@ -1,6 +1,7 @@
-import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { createHash, randomUUID } from "node:crypto";
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import type { Root } from "mdast";
 import { packageVersion } from "../version.js";
 
@@ -18,9 +19,40 @@ export interface ParseCache {
 /** Bumped when parsing changes in a way the package version would not capture. */
 const CACHE_FORMAT = 1;
 
-/** Cache key of a Markdown source: its content, the cache format and the tool version. */
+/** Packages whose versions decide what a parsed tree looks like. */
+const PARSER_PACKAGES = ["mdast-util-from-markdown", "mdast-util-gfm", "micromark-extension-gfm", "mdast-util-frontmatter", "micromark-extension-frontmatter"];
+
+let parserVersions: string | undefined;
+
+/** Installed versions of the parser packages, found from each package's resolved entry point. */
+export function installedParserVersions(): string {
+  if (parserVersions !== undefined) return parserVersions;
+  const versions = PARSER_PACKAGES.map((name) => {
+    try {
+      let dir = dirname(fileURLToPath(import.meta.resolve(name)));
+      for (;;) {
+        try {
+          const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8")) as { name?: string; version?: string };
+          if (pkg.name === name) return `${name}@${pkg.version ?? "?"}`;
+        } catch {
+          // Not this directory; keep walking up.
+        }
+        const parent = dirname(dir);
+        if (parent === dir) break;
+        dir = parent;
+      }
+    } catch {
+      // Unresolvable: fall through.
+    }
+    return `${name}@unknown`;
+  });
+  parserVersions = versions.join(",");
+  return parserVersions;
+}
+
+/** Cache key of a Markdown source: its content, the cache format, the tool version and the parser versions. */
 export function parseCacheKey(source: string): string {
-  return createHash("sha256").update(`${CACHE_FORMAT}\0${packageVersion()}\0${source}`).digest("hex");
+  return createHash("sha256").update(`${CACHE_FORMAT}\0${packageVersion()}\0${installedParserVersions()}\0${source}`).digest("hex");
 }
 
 export class DiskParseCache implements ParseCache {
@@ -42,13 +74,14 @@ export class DiskParseCache implements ParseCache {
 
   set(key: string, root: Root): void {
     const target = this.path(key);
-    const temp = `${target}.${process.pid}.${Date.now()}.tmp`;
+    const temp = `${target}.${randomUUID()}.tmp`;
     try {
       mkdirSync(join(this.dir, key.slice(0, 2)), { recursive: true });
       writeFileSync(temp, JSON.stringify(root));
       renameSync(temp, target);
     } catch {
-      // A cache that cannot be written only costs time.
+      // A cache that cannot be written only costs time; never leave the temp file behind.
+      rmSync(temp, { force: true });
     }
   }
 }

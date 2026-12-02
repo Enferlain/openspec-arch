@@ -151,7 +151,10 @@ export class RevisionSource extends GitSource {
   }
 
   protected loadEntries(): { entries: Entry[]; unmerged: string[] } {
-    const out = git(this.root, ["ls-tree", "-r", "-z", "--full-tree", this.revision]).toString("utf8");
+    // Without --full-tree, ls-tree lists only `root`'s subtree, relative to
+    // `root`, exactly like ls-files and the working tree do when the project
+    // lives in a subdirectory of its repository.
+    const out = git(this.root, ["ls-tree", "-r", "-z", "--end-of-options", this.revision]).toString("utf8");
     const entries: Entry[] = [];
     for (const record of out.split("\0")) {
       if (record === "") continue;
