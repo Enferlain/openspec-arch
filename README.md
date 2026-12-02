@@ -10,7 +10,7 @@ OpenSpec keeps the change lifecycle and the specs. Beads keeps the work.
 
 ## Status
 
-Under construction: task groups 1–6 of 13 are implemented (28 of 69 tasks),
+Under construction: task groups 1–7 of 13 are implemented (35 of 69 tasks),
 tracked in the OpenSpec change
 [`build-openspec-arch`](openspec/changes/build-openspec-arch/). It isn't
 published yet.
@@ -21,14 +21,20 @@ Working now:
 |---|---|
 | `openspec-arch validate` | Checks architecture, references, specs and review records, on the working tree, the staged snapshot (`--staged`) or a commit (`--ci`); scoped by `--area` or `--since`; `--fix` rewrites citations of renamed IDs |
 | `openspec-arch impact <id>` | Everything that cites an ID or `spec:` reference; `--diff` shows what governing changes since a revision affect |
-| `openspec-arch status` | Open review and triage obligations |
+| `openspec-arch status` | Open obligations: unaccepted text, overlays needing a rebase, unseen editorial entries, reviews and triage |
 | `openspec-arch review <consumer>` | Shows a consumer's governing dependencies, and what changed, and records a review |
 | `openspec-arch triage <principle>` | Records which consumers a changed principle affects |
+| `openspec-arch overlay <id> --change <c>` | Starts a change's proposal from the accepted document, recording its base; `--rebase` updates the base |
+| `openspec-arch accept <id>…` | Accepts proposed (`--change`) or edited governing text, at an interactive terminal only, as one transaction |
+| `openspec-arch editorial <id>` / `seen` | Records a rewording that keeps the meaning; the maintainer marks entries seen |
+| `openspec-arch withdraw --change <c> <id>` | Withdraws an overlay from a change |
+| `openspec-arch mv <old> <new>` | Renames an ID: declaration, `ids.yaml`, citations and records |
+| `openspec-arch archive-check <c>` | Checks a change can be archived: no overlays left, no citation broken by its spec sync, no blocking obligation |
 | `openspec-arch git-hooks install` | Adds a pre-commit block that validates the staged snapshot |
 
-Not yet: acceptance of proposed architecture (`accept`, `overlay`, `mv`),
-context assembly for agents (`context`), OpenSpec setup (`init`), harness
-adapters, maintenance providers and migration.
+Not yet: context assembly for agents (`context`, `prime`), OpenSpec setup
+(`init`) and lifecycle integration, harness adapters, maintenance providers and
+migration.
 
 ## Documentation
 
@@ -36,6 +42,7 @@ adapters, maintenance providers and migration.
 - [References](docs/references.md): `§` citations, what they mean where, resolution, `impact`
 - [Validation](docs/validation.md): checks, snapshots, scopes, findings, the pre-commit hook
 - [Freshness](docs/freshness.md): review records, suspicion, triage, `impact --diff`
+- [Acceptance](docs/acceptance.md): authority, overlays, `accept`, editorial entries, `mv`, the archive check
 
 The design is in the [proposal](docs/proposal/openspec-arch-proposal.md) and
 the change's [design](openspec/changes/build-openspec-arch/design.md) and

@@ -13,11 +13,12 @@
 | `references` | Citations of unknown or removed IDs; unresolved spec references; a requirement the citing change removes | Citations of renamed IDs; redundant `requires`; spec references pending in an active change. Advisory: `requires` the text never cites |
 | `spec-deltas` | Deltas that can't apply (e.g. MODIFIED under an old name, RENAMED onto an existing requirement); duplicate requirement names; slug collisions | An ADDED requirement whose synchronized version differs (`delta-out-of-sync`); a reference several changes provide differently (`ambiguous-spec-reference`) |
 | `sizes` | | Governing text over `limits.governingTokens`. Advisory: IDs with more governing consumers than `limits.fanOut` |
+| `acceptance` | Governing text in `openspec/architecture/` that isn't accepted (`unaccepted-governing`); malformed or misplaced acceptance records | Overlays needing a rebase or recording no base; acceptances under an unsupported normalizer. Advisory: acceptance records no ID uses |
 | `freshness` | Malformed or misplaced review records | Suspect and escalated reviews, reviews under an unsupported normalizer, principles awaiting triage, dependency cycles. Advisory: deferred reviews, consumers never reviewed, review entries that match no relationship |
 
 `blocking` in `openspec/arch.yaml` lists finding types to report as errors instead, so a team can make, say, `suspect-relationship` fail the commit gate. See [freshness](freshness.md).
 
-Acceptance checks are added by a later version. A report lists the checks it actually ran in `checks`, so a passing report never implies a check that didn't run.
+A report lists the checks it actually ran in `checks`, so a passing report never implies a check that didn't run.
 
 Anything that couldn't be read is an `unreadable` error: its content wasn't checked, so it's treated neither as absent nor as valid. While any architecture or spec file is unreadable, a citation that doesn't resolve is reported as `unverifiable-reference` (a warning), not as unresolved, since the unreadable file may declare it. Symbolic links are not followed, and are reported.
 
@@ -68,18 +69,21 @@ id: runstate
 - Restoration follows §runstate.restore.
 ```
 
-saved as `openspec/architecture/runstate.md`, with `openspec/config.yaml`. `openspec-arch validate --no-beads` prints:
+saved as `openspec/architecture/runstate.md`, with `openspec/config.yaml`. `openspec-arch validate --no-beads` prints two errors: the governing text has never been accepted (see [acceptance](acceptance.md)), and a citation doesn't resolve:
 
 ```text
 openspec-arch validate: working tree
 
+error    unaccepted-governing  openspec/architecture/runstate.md:9
+         the governing text of 'runstate.publication' has never been accepted
+         → The maintainer accepts it at a terminal (`openspec-arch accept <id> --decision <source>`). An edit belongs in a change instead (`openspec-arch overlay <id> --change <change>`), or, if its meaning is unchanged, is recorded with `openspec-arch editorial <id> --reason <text>`.
 error    unresolved-reference  openspec/architecture/runstate.md:12
          §runstate.restore does not resolve to any declared ID
          → Cite a declared ID, declare it, or record it in ids.yaml.
 
-1 error, 0 warnings, 0 advisories.
+2 errors, 0 warnings, 0 advisories.
 Checked: 1 accepted and 0 proposed architecture documents, 2 IDs, 1 citation, 0 source/test files, 0 spec capabilities, beads not checked (bead reading disabled).
-Checks: config, identities, governing-structure, registry, references, spec-deltas, sizes, freshness.
+Checks: config, identities, governing-structure, registry, references, spec-deltas, sizes, freshness, acceptance.
 ```
 
 and `--json` gives:
@@ -88,9 +92,20 @@ and `--json` gives:
 {
   "version": 1,
   "snapshot": { "kind": "working-tree" },
-  "checks": ["config", "identities", "governing-structure", "registry", "references", "spec-deltas", "sizes", "freshness"],
+  "checks": ["config", "identities", "governing-structure", "registry", "references", "spec-deltas", "sizes", "freshness", "acceptance"],
   "scope": { "kind": "all" },
   "findings": [
+    {
+      "id": "F-71739b8622b6bbdb",
+      "type": "unaccepted-governing",
+      "severity": "error",
+      "message": "the governing text of 'runstate.publication' has never been accepted",
+      "ids": ["runstate.publication"],
+      "locations": [{ "path": "openspec/architecture/runstate.md", "line": 9 }],
+      "revision": "working tree",
+      "basis": "snapshot",
+      "action": "The maintainer accepts it at a terminal (`openspec-arch accept <id> --decision <source>`). An edit belongs in a change instead (`openspec-arch overlay <id> --change <change>`), or, if its meaning is unchanged, is recorded with `openspec-arch editorial <id> --reason <text>`."
+    },
     {
       "id": "F-3b318eabc347500f",
       "type": "unresolved-reference",
@@ -103,7 +118,7 @@ and `--json` gives:
       "action": "Cite a declared ID, declare it, or record it in ids.yaml."
     }
   ],
-  "counts": { "error": 1, "warning": 0, "advisory": 0 },
+  "counts": { "error": 2, "warning": 0, "advisory": 0 },
   "coverage": {
     "documents": { "accepted": 1, "overlays": 0 },
     "units": 2,
@@ -146,6 +161,6 @@ fi
 
 - **Other hooks keep running.** Everything outside the markers, including Beads' block, is left as it was, and uninstalling restores the file exactly. The block goes directly after the shebang, so an early `exit` or `exec` later in the hook can't skip it. A hook in another language (Python, Node, …) is refused, with instructions to add the call by hand. Damaged markers (a BEGIN without its END) are refused, never guessed at.
 - **It knows which project it's for.** Git runs hooks at the repository's top level; the block names the project's path from there (`.` at the top level) and changes into it, so a project in a subdirectory of its repository is gated, and commits that don't touch it still validate it quickly. Each project in a repository has its own block.
-- **It validates what will be committed.** That's the staged snapshot, so an unstaged fix doesn't let a broken commit through.
+- **It validates what will be committed.** That's the staged snapshot, so an unstaged fix doesn't let a broken commit through. A direct edit of accepted governing text fails it too, since that text is then unaccepted (see [acceptance](acceptance.md)); a proposal in a change's overlay doesn't.
 - **It skips beads.** Bead data isn't part of a commit, and reading it takes over a second.
 - **It isn't a guarantee.** `git commit --no-verify` skips every hook, so run `validate --ci` in CI as well.

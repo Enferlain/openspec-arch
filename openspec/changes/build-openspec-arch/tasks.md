@@ -48,13 +48,13 @@
 
 ## 7. Authority and acceptance
 
-- [ ] 7.1 Implement computed authority and the `overlay` command writing `arch-base`; verify tests for direct-edit-unaccepted and proposal-committed scenarios
-- [ ] 7.2 Implement stale-base detection; verify tests for detail-edited-after-overlay and competing-proposal scenarios
-- [ ] 7.3 Implement the transaction journal and recovery (D7), then `accept` promoting whole overlay documents (section IDs select their document) with TTY check, ID-diff/consumer display, confirmation, removed-ID citation check, acceptance records and review carry-over; verify tests for no-terminal, declined, accepting-by-section-ID, removed-ID-still-cited, duplicate-ID-rollback, simulated-crash recovery and carry-over scenarios (TTY simulated in tests)
-- [ ] 7.4 Implement `editorial`, `seen` and `withdraw`; verify tests for agent-rewords and editorial-pending scenarios
-- [ ] 7.5 Implement `mv` on the transaction mechanism, moving records and rewriting citations (beads only with `--beads`); verify tests for rename-with-code-citations and target-exists scenarios
-- [ ] 7.6 Implement the archive check (remaining overlays, reconciled overlays removed, surviving references evaluated against the specs after the change's deltas are synchronized, blocking obligations); verify the archiving-with-pending-overlay and reference-broken-by-the-sync scenarios
-- [ ] 7.7 Write `accept --help` and `docs/acceptance.md` stating the safeguard is not a security boundary; verify the help-text scenario
+- [x] 7.1 Implement computed authority and the `overlay` command writing `arch-base`; verify tests for direct-edit-unaccepted and proposal-committed scenarios
+- [x] 7.2 Implement stale-base detection; verify tests for detail-edited-after-overlay and competing-proposal scenarios
+- [x] 7.3 Implement the transaction journal and recovery (D7), then `accept` promoting whole overlay documents (section IDs select their document) with TTY check, ID-diff/consumer display, confirmation, removed-ID citation check, acceptance records and review carry-over; verify tests for no-terminal, declined, accepting-by-section-ID, removed-ID-still-cited, duplicate-ID-rollback, simulated-crash recovery and carry-over scenarios (TTY simulated in tests)
+- [x] 7.4 Implement `editorial`, `seen` and `withdraw`; verify tests for agent-rewords and editorial-pending scenarios
+- [x] 7.5 Implement `mv` on the transaction mechanism, moving records and rewriting citations (beads only with `--beads`); verify tests for rename-with-code-citations and target-exists scenarios
+- [x] 7.6 Implement the archive check (remaining overlays, reconciled overlays removed, surviving references evaluated against the specs after the change's deltas are synchronized, blocking obligations); verify the archiving-with-pending-overlay and reference-broken-by-the-sync scenarios
+- [x] 7.7 Write `accept --help` and `docs/acceptance.md` stating the safeguard is not a security boundary; verify the help-text scenario
 
 ## 8. Context
 

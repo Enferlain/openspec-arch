@@ -7,6 +7,7 @@ import { RevisionSource } from "../integrations/git/git-sources.js";
 import { readSpecs } from "../integrations/openspec/specs.js";
 import type { Project } from "../model/project.js";
 import { resolveSpecRef, specView } from "../references/index.js";
+import { readAcceptance, type AcceptanceRecord, type EditorialEntry } from "../authority/records.js";
 import { canonicalizer, computeFreshness, type FreshnessReport, type RelationshipStatus, type TriageObligation } from "./index.js";
 import {
   fileState,
@@ -118,7 +119,7 @@ export function detectReviewer(env: NodeJS.ProcessEnv, root: string, interactive
   return { kind: "agent", harness: "unknown" };
 }
 
-function headCommit(root: string): string | undefined {
+export function headCommit(root: string): string | undefined {
   try {
     return execFileSync("git", ["rev-parse", "--verify", "--quiet", "HEAD"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim() || undefined;
   } catch {
@@ -148,17 +149,39 @@ export interface ReviewPresentation {
   consumer: string;
   change?: string;
   recordPath: string;
-  items: (RelationshipStatus & { previous?: string; current?: string; diff?: string[]; beads: string[] })[];
+  items: (RelationshipStatus & { previous?: string; current?: string; diff?: string[]; beads: string[]; editorial?: EditorialEntry[] })[];
   /** Pass to `--expect` when recording, so a change in between is caught. */
   token: string;
 }
 
+/**
+ * Editorial entries that reworded a dependency since it was reviewed: the
+ * chain from the reviewed fingerprint on, or without a review, the entries
+ * leading to the current text.
+ */
+function editorialSince(records: Map<string, AcceptanceRecord>, project: Project, r: RelationshipStatus): EditorialEntry[] {
+  if (r.dependency.startsWith("spec:")) return [];
+  const record = [...records.values()].find((x) => canonicalizer(project, undefined).id(x.id) === r.dependency);
+  if (record === undefined || record.editorial.length === 0) return [];
+  const out: EditorialEntry[] = [];
+  let at = r.record?.fingerprint;
+  for (let next = record.editorial.find((e) => e.from === at); next !== undefined && !out.includes(next); next = record.editorial.find((e) => e.from === at)) {
+    out.push(next);
+    at = next.to;
+  }
+  if (out.length > 0 || r.record !== undefined) return out;
+  const last = record.editorial.at(-1)!;
+  return last.to === r.currentDependencyFingerprint ? [last] : [];
+}
+
 export function presentReview(project: Project, report: FreshnessReport, consumer: string, change?: string): ReviewPresentation {
+  const acceptance = readAcceptance(project.source).records;
   const items = report.relationships
     .filter((r) => r.consumer === consumer && (r.change ?? "") === (change ?? ""))
     .map((r) => {
       const current = dependencyText(project, change, r.dependency);
       const previous = r.status === "suspect" && r.dependencyChanged === true ? previousText(project, r) : undefined;
+      const editorial = r.status === "suspect" && r.dependencyChanged === true ? editorialSince(acceptance, project, r) : [];
       const beads = [
         ...new Set(
           [...(project.references.byTarget.get(consumer) ?? []), ...(project.references.byTarget.get(r.dependency) ?? [])].flatMap((x) =>
@@ -171,6 +194,7 @@ export function presentReview(project: Project, report: FreshnessReport, consume
         ...(current === undefined ? {} : { current }),
         ...(previous === undefined ? {} : { previous }),
         ...(previous !== undefined && current !== undefined ? { diff: lineDiff(previous, current) } : {}),
+        ...(editorial.length === 0 ? {} : { editorial }),
         beads,
       };
     });

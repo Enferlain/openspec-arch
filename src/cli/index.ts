@@ -9,11 +9,28 @@ import { reviewCommand, statusCommand, triageCommand } from "./commands/freshnes
 import { emit } from "./output.js";
 import type { Command, Io } from "./types.js";
 import { packageVersion } from "../version.js";
+import { recoverTransaction } from "../authority/transaction.js";
+import { findProjectRoot } from "../model/project.js";
+import { acceptCommand, archiveCheckCommand, editorialCommand, mvCommand, overlayCommand, seenCommand, withdrawCommand } from "./commands/authority.js";
 
 export type { Command, Io } from "./types.js";
 
 /** Registered subcommands, in help order. */
-export const commands: Command[] = [validateCommand, statusCommand, reviewCommand, triageCommand, impactCommand, gitHooksCommand];
+export const commands: Command[] = [
+  validateCommand,
+  statusCommand,
+  reviewCommand,
+  triageCommand,
+  impactCommand,
+  overlayCommand,
+  acceptCommand,
+  editorialCommand,
+  seenCommand,
+  withdrawCommand,
+  mvCommand,
+  archiveCheckCommand,
+  gitHooksCommand,
+];
 
 export function version(): string {
   return packageVersion();
@@ -64,6 +81,17 @@ export async function main(argv: string[], io: Io): Promise<ExitCode> {
     io.stderr.write(`openspec-arch: unknown command '${first}'. Run 'openspec-arch --help'.\n`);
     return ExitCode.Usage;
   }
+  if (rest.includes("-h") || rest.includes("--help")) {
+    const text = [`${command.name}: ${command.summary}`, "", `Usage: ${command.usage}`, ...(command.help === undefined ? [] : ["", command.help])].join("\n");
+    emit(io.stdout, { data: { name: command.name, summary: command.summary, usage: command.usage, help: command.help ?? null }, text }, json);
+    return ExitCode.Ok;
+  }
+  // An operation interrupted midway (design D7) is undone before anything else reads the files.
+  const root = findProjectRoot(io.cwd);
+  const recovered = root === undefined ? undefined : recoverTransaction(root);
+  if (recovered !== undefined) {
+    io.stderr.write(`openspec-arch: an interrupted '${recovered.operation}' was undone; ${recovered.files.length} files are as they were before it. Run it again.\n`);
+  }
   return command.run(json ? [...rest, "--json"] : rest, io);
 }
 
@@ -78,7 +106,22 @@ function isEntryPoint(): boolean {
 }
 
 if (isEntryPoint()) {
-  const io: Io = { stdout: process.stdout, stderr: process.stderr, cwd: process.cwd(), env: process.env };
+  const io: Io = {
+    stdout: process.stdout,
+    stderr: process.stderr,
+    cwd: process.cwd(),
+    env: process.env,
+    interactive: process.stdin.isTTY === true && process.stdout.isTTY === true,
+    ask: async (question) => {
+      const { createInterface } = await import("node:readline/promises");
+      const rl = createInterface({ input: process.stdin, output: process.stdout });
+      try {
+        return await rl.question(question);
+      } finally {
+        rl.close();
+      }
+    },
+  };
   main(process.argv.slice(2), io).then(
     (code) => {
       process.exitCode = code;

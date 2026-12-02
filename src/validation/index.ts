@@ -2,6 +2,7 @@
  * Structural checks, findings, and working-tree, staged and revision snapshots
  * (spec: architecture-validation).
  */
+import { computeAuthority } from "../authority/index.js";
 import { createHash } from "node:crypto";
 import { diagnostic, type Diagnostic, type Severity } from "../diagnostics.js";
 import { linesOf, unitsOf } from "../documents/parse.js";
@@ -64,7 +65,7 @@ export interface ValidationReport {
   coverage: Coverage;
 }
 
-export const CHECKS = ["config", "identities", "governing-structure", "registry", "references", "spec-deltas", "sizes", "freshness"] as const;
+export const CHECKS = ["config", "identities", "governing-structure", "registry", "references", "spec-deltas", "sizes", "freshness", "acceptance"] as const;
 
 /** What to do about each kind of finding. */
 const ACTIONS: Record<string, string> = {
@@ -118,6 +119,12 @@ const ACTIONS: Record<string, string> = {
   "malformed-record": "Fix the record file, or record the review again.",
   "misplaced-record": "Move the record to the path given.",
   "orphaned-review": "Remove the entry from the record; it no longer applies.",
+  "unaccepted-governing":
+    "The maintainer accepts it at a terminal (`openspec-arch accept <id> --decision <source>`). An edit belongs in a change instead (`openspec-arch overlay <id> --change <change>`), or, if its meaning is unchanged, is recorded with `openspec-arch editorial <id> --reason <text>`.",
+  "unverifiable-acceptance": "Have the maintainer accept the ID again, so it is recorded under the current normalizer.",
+  "orphaned-acceptance": "Remove the record; it no longer applies.",
+  "overlay-stale-base": "Merge what changed in the accepted document into the overlay, then run `openspec-arch overlay <id> --change <change> --rebase`.",
+  "overlay-missing-base": "Recreate the overlay with `openspec-arch overlay <id> --change <change>`, or record its base with `--rebase` once it includes the current accepted text.",
 };
 
 const actionFor = (code: string): string => ACTIONS[code] ?? "See the message.";
@@ -347,7 +354,7 @@ export function validateProject(project: Project, options: ValidateOptions): Val
   for (const id of project.config.principles) {
     if (!project.views.get().set.units.has(id)) configChecks.push(diagnostic("unknown-config-key", "warning", `'principles' lists '${id}', which is not a declared ID; it has no effect`, "openspec/arch.yaml"));
   }
-  const all = [...project.diagnostics, ...configChecks, ...sizeDiagnostics(project), ...freshnessDiagnostics(project)].map((d) => (blocking.has(d.code) ? { ...d, severity: "error" as const } : d));
+  const all = [...project.diagnostics, ...configChecks, ...sizeDiagnostics(project), ...freshnessDiagnostics(project), ...computeAuthority(project).diagnostics].map((d) => (blocking.has(d.code) ? { ...d, severity: "error" as const } : d));
   let findings = toFindings(all, revision);
   if (options.scope !== undefined) {
     const { scope } = options.scope;

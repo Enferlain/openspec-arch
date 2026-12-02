@@ -64,3 +64,14 @@ export async function listBeads(options: BeadsOptions): Promise<BeadsRead> {
     return { kind: "error", reason: stderr === "" ? e.message : (stderr.split("\n")[0] ?? e.message) };
   }
 }
+
+/** Replace a bead's description (`bd update <id> --description`). */
+export async function updateBeadDescription(options: BeadsOptions, id: string, description: string): Promise<{ ok: true } | { ok: false; reason: string }> {
+  try {
+    await run(options.bin ?? "bd", ["update", id, "--description", description], { cwd: options.cwd, env: options.env ?? process.env });
+    return { ok: true };
+  } catch (error) {
+    const e = error as NodeJS.ErrnoException & { stderr?: string };
+    return { ok: false, reason: (e.stderr ?? "").trim().split("\n")[0] || e.message };
+  }
+}

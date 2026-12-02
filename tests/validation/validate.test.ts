@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { main, type Io } from "../../src/cli/index.js";
 import type { ValidationReport } from "../../src/validation/index.js";
+import { withAcceptance } from "../helpers/acceptance.js";
 import { createTestRepo, type TestRepo } from "../helpers/git-repo.js";
 
 const CLI = new URL("../../dist/cli/index.js", import.meta.url).pathname;
@@ -35,20 +36,25 @@ async function validate(args: string[], cwd = repo.root): Promise<{ code: number
   const io: Io = { stdout: { write: (t) => void (out += t) }, stderr: { write: (t) => void (err += t) }, cwd, env: env() };
   const code = await main(["validate", ...args, "--json"], io);
   const report = (out === "" ? undefined : JSON.parse(out)) as ValidationReport;
-  // These tests are not about freshness: never-reviewed consumers (an advisory) are left out.
-  if (report !== undefined) report.findings = report.findings.filter((f) => f.type !== "unreviewed-relationships");
+  // These tests are not about freshness or acceptance: never-reviewed consumers (an advisory) and
+  // governing text added by a test without acceptance are left out.
+  if (report !== undefined) {
+    report.findings = report.findings.filter((f) => f.type !== "unreviewed-relationships" && f.type !== "unaccepted-governing");
+    report.counts = { error: 0, warning: 0, advisory: 0 };
+    for (const f of report.findings) report.counts[f.severity]++;
+  }
   return { code, out, err, report };
 }
 
 const types = (r: ValidationReport): string[] => [...new Set(r.findings.map((f) => f.type))].sort();
 
-const CLEAN: Record<string, string> = {
+const CLEAN: Record<string, string> = await withAcceptance({
   "openspec/config.yaml": "schema: spec-driven\n",
   "openspec/arch.yaml": "sources: ['src/**']\n",
   "openspec/architecture/runstate.md": "---\nid: runstate\n---\n# Run state\n\n## What holds\n\n- One owner.\n\n## Publication\n<!-- id: runstate.publication -->\n\n### What holds\n\n- Follows §runstate.\n",
   "openspec/architecture/ids.yaml": "renamed:\n  runstate.swap: runstate.publication\n",
   "src/a.py": "# §runstate.publication\n",
-};
+});
 
 describe("validate: findings", () => {
   it("passes a clean project, exits 0 and writes nothing", async () => {
@@ -86,12 +92,14 @@ describe("validate: findings", () => {
   });
 
   it("reports warnings and advisories without failing", async () => {
-    repo = createTestRepo({
-      ...CLEAN,
-      "openspec/arch.yaml": "sources: ['src/**']\nlimits: {governingTokens: 5, fanOut: 1}\n",
-      "openspec/architecture/w.md": "---\nid: w\nstatus: accepted\nrequires: [runstate]\n---\n## What holds\n\n- Old name §runstate.swap and §runstate.\n",
-      "openspec/architecture/x.md": "---\nid: x\n---\n## What holds\n\n- Also §runstate.\n",
-    });
+    repo = createTestRepo(
+      await withAcceptance({
+        ...CLEAN,
+        "openspec/arch.yaml": "sources: ['src/**']\nlimits: {governingTokens: 5, fanOut: 1}\n",
+        "openspec/architecture/w.md": "---\nid: w\nstatus: accepted\nrequires: [runstate]\n---\n## What holds\n\n- Old name §runstate.swap and §runstate.\n",
+        "openspec/architecture/x.md": "---\nid: x\n---\n## What holds\n\n- Also §runstate.\n",
+      }),
+    );
     const r = await validate(["--no-beads"]);
     expect(r.code).toBe(0);
     expect(types(r.report)).toEqual(["high-fan-out", "oversized-governing", "redundant-requires", "renamed-reference", "status-ignored"]);
@@ -146,8 +154,9 @@ describe("validate: snapshots and scopes", () => {
     const spec = (reqs: string[]) =>
       `# s Specification\n\n## Purpose\nS.\n\n## Requirements\n${reqs.map((r) => `### Requirement: ${r}\nThe system SHALL ${r}.\n`).join("\n")}`;
     repo = createTestRepo({ ...CLEAN, "openspec/specs/s/spec.md": spec(["Keep"]) });
-    repo.write({ "openspec/architecture/c.md": "---\nid: c\n---\n## What holds\n\n- Per §spec:s/added.\n" });
-    repo.stage("openspec/architecture/c.md");
+    const c = await withAcceptance({ "openspec/architecture/c.md": "---\nid: c\n---\n## What holds\n\n- Per §spec:s/added.\n" });
+    repo.write(c);
+    repo.stage(...Object.keys(c));
     repo.write({ "openspec/specs/s/spec.md": spec(["Keep", "Added"]) });
     expect((await validate(["--no-beads"])).code).toBe(0);
     const staged = await validate(["--staged", "--no-beads"]);

@@ -1,4 +1,6 @@
 import { parseArgs } from "node:util";
+import { computeAuthority } from "../../authority/index.js";
+import { unseenEditorial } from "../../authority/editorial.js";
 import { computeFreshness, lockRecord, OUTCOMES, reviewPath, triagePath, type Outcome } from "../../freshness/index.js";
 import { detectReviewer, presentReview, presentTriage, recordReview, recordTriage, type RecordResult } from "../../freshness/review.js";
 import { findProjectRoot, loadProject, type Project } from "../../model/project.js";
@@ -120,7 +122,7 @@ export const reviewCommand: Command = {
               outcome: values.outcome as Outcome,
               reason: values.reason!,
               ...(values.obligation === undefined ? {} : { obligation: values.obligation }),
-              reviewer: detectReviewer(io.env, project.root, process.stdin.isTTY === true),
+              reviewer: detectReviewer(io.env, project.root, io.interactive === true),
               expect: values.expect!,
               lockHeld: true,
             }),
@@ -155,6 +157,7 @@ export const reviewCommand: Command = {
         else lines.push("      current text:");
         lines.push(...indent(item.current, "        "));
       }
+      for (const e of item.editorial ?? []) lines.push(`      editorial: ${e.reason} (${e.by.kind === "human" ? e.by.name : `agent ${e.by.harness}`}, ${e.at}); the meaning is meant to be unchanged`);
       if (item.record !== undefined) lines.push(`      last review: ${item.record.outcome} by ${item.record.reviewer.kind === "human" ? item.record.reviewer.name : `agent (${item.record.reviewer.harness})`} at ${item.record.at}: ${item.record.reason}`);
       if (item.beads.length > 0) lines.push(`      beads: ${item.beads.join(", ")}`);
     }
@@ -215,7 +218,7 @@ export const triageCommand: Command = {
           principle,
           affected,
           reason: values.reason!,
-          reviewer: detectReviewer(io.env, project.root, process.stdin.isTTY === true),
+          reviewer: detectReviewer(io.env, project.root, io.interactive === true),
           expect: values.expect!,
           lockHeld: true,
         }),
@@ -252,7 +255,7 @@ export const triageCommand: Command = {
 /** `openspec-arch status`: open review obligations at a glance. */
 export const statusCommand: Command = {
   name: "status",
-  summary: "Show open review and triage obligations",
+  summary: "Show open obligations: acceptance, rebases, editorial entries, reviews and triage",
   usage: "openspec-arch status [--all] [--json]",
   async run(args, io) {
     const json = args.includes("--json");
@@ -265,6 +268,10 @@ export const statusCommand: Command = {
     const project = await open(io, "status");
     if (project === undefined) return ExitCode.Usage;
     const report = computeFreshness(project);
+    const authority = computeAuthority(project);
+    const unaccepted = [...authority.units.values()].filter((u) => u.authority.kind === "unaccepted" || u.authority.kind === "unverifiable");
+    const rebase = authority.overlays.filter((o) => o.base === "stale" || o.base === "missing");
+    const editorial = unseenEditorial(authority);
     const where = (r: { change?: string }): string => (r.change === undefined ? "" : ` [in change ${r.change}]`);
     const pick = (status: string) => report.relationships.filter((r) => r.status === status);
     const lines: string[] = [];
@@ -272,6 +279,18 @@ export const statusCommand: Command = {
       lines.push(`${title} (${items.length})`);
       lines.push(...items.map((i) => `  ${i}`));
     };
+    section(
+      "Unaccepted governing text",
+      unaccepted.map((u) => `${u.id}: ${u.authority.kind === "unaccepted" && u.authority.reason === "changed" ? "changed since accepted" : u.authority.kind === "unverifiable" ? "accepted under an unsupported normalizer" : "never accepted"}  ${u.doc.path}`),
+    );
+    section(
+      "Overlays needing a rebase",
+      rebase.map((o) => `${o.path} [change ${o.change}]${o.base === "missing" ? " (no arch-base)" : ""} → openspec-arch overlay ${o.ids[0] ?? "<id>"} --change ${o.change} --rebase`),
+    );
+    section(
+      "Editorial entries not yet seen",
+      editorial.flatMap((e) => e.entries.map((x) => `${e.id}: ${x.reason} (${x.by.kind === "human" ? x.by.name : `agent ${x.by.harness}`}, ${x.at})`)),
+    );
     section(
       "Principle triage",
       report.triage.map((t) => `${t.principle}: ${t.consumers.length} consumers reviewed against older text → openspec-arch triage ${t.principle}`),
@@ -291,7 +310,22 @@ export const statusCommand: Command = {
     lines.push(`Unreviewed: ${unreviewed.length} relationships in ${consumers.size} consumers${all || unreviewed.length === 0 ? "" : " (--all lists them)"}`);
     if (all) lines.push(...unreviewed.map((r) => `  ${r.consumer} → ${r.dependency}${where(r)}`));
     if (report.cycles.length > 0) section("Dependency cycles", report.cycles.map((c) => [...c, c[0]].join(" → ")));
-    emit(io.stdout, { data: { relationships: report.relationships, triage: report.triage, indirect: report.indirect, cycles: report.cycles }, text: lines.join("\n") }, json);
+    emit(
+      io.stdout,
+      {
+        data: {
+          relationships: report.relationships,
+          triage: report.triage,
+          indirect: report.indirect,
+          cycles: report.cycles,
+          unaccepted: unaccepted.map((u) => ({ id: u.id, path: u.doc.path, authority: u.authority.kind, ...(u.authority.kind === "unaccepted" ? { reason: u.authority.reason } : {}) })),
+          overlays: authority.overlays,
+          editorial: editorial.map((e) => ({ id: e.id, entries: e.entries })),
+        },
+        text: lines.join("\n"),
+      },
+      json,
+    );
     return ExitCode.Ok;
   },
 };

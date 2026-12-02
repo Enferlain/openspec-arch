@@ -139,3 +139,47 @@ describe("docs/freshness.md examples", () => {
     }
   });
 });
+
+describe("docs/acceptance.md examples", () => {
+  it("documents the acceptance record format exactly as it is written", async () => {
+    const { parseAcceptance, serializeAcceptance } = await import("../../src/authority/records.js");
+    const example = fencedBlocks("docs/acceptance.md", "yaml")[0]!;
+    const parsed = parseAcceptance("openspec/.arch/acceptance/runstate.publication.yaml", example);
+    expect(parsed.diagnostics).toEqual([]);
+    expect(serializeAcceptance(parsed.record!)).toBe(example);
+  });
+
+  it("runs every documented command against a fixture", async () => {
+    const { createTestRepo } = await import("../helpers/git-repo.js");
+    const { withAcceptance } = await import("../helpers/acceptance.js");
+    const { main } = await import("../../src/cli/index.js");
+    const runstate = (swap: string, holds: string) =>
+      `---\nid: runstate\n---\n# Run state\n\n## Publication\n<!-- id: ${swap} -->\n\n### What holds\n\n- ${holds}\n`;
+    const commands = fencedBlocks("docs/acceptance.md", "sh").flatMap((b) => b.trim().split("\n")).map((l) => l.replace(/\s+#.*$/, ""));
+    const results: string[] = [];
+    for (const command of commands) {
+      const swap = command.includes(" mv ") ? "runstate.swap" : "runstate.publication";
+      const repo = createTestRepo(await withAcceptance({ "openspec/config.yaml": "schema: spec-driven\n", "openspec/changes/rework-swap/proposal.md": "# p\n", "openspec/architecture/runstate.md": runstate(swap, "A single swap.") }));
+      const run = async (line: string, interactive = true) => {
+        const args = (line.match(/"[^"]*"|\S+/g) ?? []).map((a) => a.replace(/^"|"$/g, "")).slice(1);
+        let err = "";
+        const code = await main(args, { stdout: { write: () => undefined }, stderr: { write: (t) => void (err += t) }, cwd: repo.root, env: { ...process.env, OPENSPEC_ARCH_REVIEWER: "agent:doc" }, interactive, ask: async () => "y" });
+        return { code, err };
+      };
+      try {
+        // Each command runs in the state it is documented for.
+        const overlay = "openspec/changes/rework-swap/architecture/runstate.md";
+        if (command.includes("--rebase") || command.includes("accept") || command.includes("withdraw")) await run("openspec-arch overlay runstate.publication --change rework-swap");
+        if (command.includes("accept")) repo.write({ [overlay]: repo.read(overlay).replace("A single swap.", "A two-phase swap.") });
+        if (command.includes("editorial") || command.includes("seen")) repo.write({ "openspec/architecture/runstate.md": runstate("runstate.publication", "One single swap.") });
+        if (command.includes("seen")) await run('openspec-arch editorial runstate.publication --reason "wording"', false);
+        const r = await run(command);
+        expect(r.code, `${command}\n${r.err}`).toBe(0);
+        results.push(command);
+      } finally {
+        repo.dispose();
+      }
+    }
+    expect(results.map((c) => c.split(" ")[1])).toEqual(["overlay", "overlay", "accept", "editorial", "seen", "seen", "withdraw", "mv", "archive-check"]);
+  });
+});

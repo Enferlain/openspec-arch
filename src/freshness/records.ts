@@ -74,7 +74,7 @@ export const triagePath = (principle: string): string => `${recordsDir()}/triage
 // ---------------------------------------------------------------------------
 // Serialization: fixed key order, dependencies sorted, `version` first.
 
-function reviewerOut(r: Reviewer): Record<string, string> {
+export function reviewerOut(r: Reviewer): Record<string, string> {
   if (r.kind === "human") return { kind: "human", name: r.name };
   return r.session === undefined ? { kind: "agent", harness: r.harness } : { kind: "agent", harness: r.harness, session: r.session };
 }
@@ -119,9 +119,9 @@ export function serializeTriage(record: TriageRecord): string {
 // ---------------------------------------------------------------------------
 // Parsing
 
-type Fail = (message: string) => void;
+export type Fail = (message: string) => void;
 
-function parseReviewer(value: unknown, fail: Fail): Reviewer | undefined {
+export function parseReviewer(value: unknown, fail: Fail): Reviewer | undefined {
   if (value === null || typeof value !== "object") return void fail("'reviewer' must be a mapping");
   const v = value as Record<string, unknown>;
   if (v["kind"] === "human" && typeof v["name"] === "string") return { kind: "human", name: v["name"] };
@@ -293,7 +293,7 @@ export function readRecords(source: FileSource, changes: string[]): RecordSet {
 // ---------------------------------------------------------------------------
 // Writing, with stale-write protection
 
-const contentState = (content: string | Buffer): string => createHash("sha256").update(content).digest("hex");
+export const contentState = (content: string | Buffer): string => createHash("sha256").update(content).digest("hex");
 
 /** A hash of a file's current bytes, or `absent`. */
 export function fileState(root: string, path: string): string {
