@@ -20,6 +20,17 @@ A change SHALL propose new or revised architecture as files under `openspec/chan
 - **WHEN** an agent commits an overlay for `runstate.publication` in change `c1`
 - **THEN** commit and CI checks do not fail because of its governing content being unaccepted
 
+### Requirement: Overlays replace whole documents
+In change `c`, an overlay SHALL replace its accepted document entirely: every ID declared in the accepted document SHALL be hidden, and only the IDs the overlay declares SHALL resolve from it. An ID the overlay omits SHALL be removed in `c`'s view and SHALL NOT fall back to accepted text.
+
+#### Scenario: Overlay removes a section
+- **WHEN** accepted `runstate.md` declares `runstate`, `runstate.publication` and `runstate.restoration`, and change `c1`'s overlay of it declares only `runstate` and `runstate.publication`
+- **THEN** in `c1`'s context `runstate.restoration` does not resolve, and citations of it in `c1`'s view are reported
+
+#### Scenario: Section moved between overlaid documents
+- **WHEN** change `c1` overlays both `runstate.md` without `runstate.restoration` and `iro.md` with it
+- **THEN** in `c1`'s view `runstate.restoration` resolves to the `iro.md` overlay
+
 ### Requirement: Overlay isolation
 Context and review resolved for change `c` SHALL apply only `c`'s overlays on top of accepted architecture. Resolution without a change SHALL use accepted architecture only, with a notice naming changes that propose revisions to the IDs shown. One change's overlays SHALL never be visible in another change's resolution.
 
@@ -48,6 +59,17 @@ When the accepted content an overlay replaces no longer matches its `base`, vali
 #### Scenario: Declined confirmation
 - **WHEN** the user answers no at the confirmation prompt
 - **THEN** nothing changes
+
+### Requirement: Acceptance promotes whole documents
+`accept` SHALL promote whole overlay documents. Naming a section ID SHALL select the overlay document containing it. The confirmation SHALL list every ID the promotion adds, changes or removes. Acceptance SHALL fail validation if a removed ID is still cited and has no `renamed` or `removed` entry in `ids.yaml`.
+
+#### Scenario: Accepting by section ID
+- **WHEN** the user runs `accept runstate.publication --change c1` and the overlay containing it also changes `runstate` and removes `runstate.restoration`
+- **THEN** the confirmation lists all three IDs and confirming promotes the whole document
+
+#### Scenario: Removed ID still cited
+- **WHEN** the promoted document removes `runstate.restoration`, a code file still cites it, and `ids.yaml` has no entry for it
+- **THEN** acceptance fails and nothing changes
 
 ### Requirement: Acceptance safeguard is documented honestly
 The tool's documentation and `accept` help text SHALL state that terminal-only acceptance protects against good-faith agent mistakes and is not a security boundary.
@@ -92,8 +114,12 @@ Editorial entries SHALL be reported by `prime` and `status` until the maintainer
 - **THEN** `prime` lists it
 
 ### Requirement: Archive gate
-Before a change is archived, the tool SHALL report every overlay remaining in it, and the archive check SHALL fail until each is accepted, withdrawn with `openspec-arch withdraw --change <c> <id>`, or reconciled.
+Before a change is archived, the tool SHALL report every overlay remaining in it, and the archive check SHALL fail until each is accepted, withdrawn with `openspec-arch withdraw --change <c> <id>`, or reconciled. The archive check SHALL also validate surviving architecture against the specs as they will be after the change's deltas are synchronized.
 
 #### Scenario: Archiving with a pending overlay
 - **WHEN** the archive check runs for change `c1` which still has an overlay of `runstate.publication`
 - **THEN** the check fails, naming the overlay and the three ways to resolve it
+
+#### Scenario: Reference broken by the sync
+- **WHEN** accepted architecture cites `§spec:export/legacy-export` and change `c1` removes that requirement
+- **THEN** the archive check for `c1` fails, naming the citation

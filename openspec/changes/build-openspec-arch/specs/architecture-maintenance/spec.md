@@ -38,11 +38,22 @@ A principle triage obligation SHALL map to a single bead per principle revision 
 - **WHEN** a principle triage bead is resolved by naming two affected consumers
 - **THEN** maintenance creates review findings for those two consumers only
 
+### Requirement: Bead review baseline
+`openspec-arch review --bead <id>` SHALL record in the bead's metadata, for each cited ID and spec reference, the governing fingerprint it was reconciled against. For a cited reference with no recorded fingerprint, the baseline SHALL be its governing content at the last commit before the bead's creation time. Other updates to the bead SHALL NOT change any baseline.
+
+#### Scenario: Progress update does not reset the baseline
+- **WHEN** bead `x-12` cites `§runstate.publication`, that section's governing text changes, and `x-12`'s status and notes are then updated
+- **THEN** `x-12`'s reference to `runstate.publication` is still reported as changed
+
+#### Scenario: Bead reviewed
+- **WHEN** `review --bead x-12` records that `x-12` was reconciled with the current `runstate.publication`
+- **THEN** `x-12`'s reference is reported current until that section's governing text changes again
+
 ### Requirement: Bead context and freshness
-`context --bead <id>` SHALL report when any architecture ID or spec reference the bead cites has different governing content from the last commit made before the bead's last update, and SHALL show the review requirement.
+`context --bead <id>` SHALL report each cited ID or spec reference whose current governing content differs from the bead's baseline for it, with the diff command and the review requirement.
 
 #### Scenario: Cited contract changed after bead was written
-- **WHEN** bead `x-12` cites `§runstate.publication` and that section's governing text has changed in a commit after `x-12` was last updated
+- **WHEN** bead `x-12` cites `§runstate.publication` and that section's governing text differs from `x-12`'s baseline for it
 - **THEN** context for `x-12` includes a notice that `runstate.publication` changed, with the diff command
 
 ### Requirement: Closed beads are not reopened automatically

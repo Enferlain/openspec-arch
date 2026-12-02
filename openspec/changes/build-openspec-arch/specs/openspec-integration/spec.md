@@ -32,14 +32,14 @@ openspec-arch SHALL provide an apply workflow for `arch` changes that obtains bo
 - **THEN** it loads context for that task's cited IDs and requirements, and reports any omitted mandatory content before working
 
 ### Requirement: Archive check
-openspec-arch SHALL provide a pre-archive check for `arch` changes that fails on remaining overlays, unresolved references in surviving architecture and blocking obligations, and SHALL integrate it through OpenSpec's lifecycle actions when the installed OpenSpec supports them and through the archive skill instructions otherwise.
+openspec-arch SHALL provide a pre-archive check for `arch` changes that fails on remaining overlays, references in surviving architecture that will not resolve once the change's spec deltas are synchronized, and blocking obligations, and SHALL integrate it through OpenSpec's lifecycle actions when the installed OpenSpec supports them and through the archive skill instructions otherwise.
 
 #### Scenario: Installed OpenSpec without lifecycle actions
 - **WHEN** the installed OpenSpec does not support `change.archive.before`
 - **THEN** the archive check runs from the openspec-arch archive instructions and `openspec-arch` reports that lifecycle integration is unavailable
 
-### Requirement: OpenSpec accessed through its CLI
-openspec-arch SHALL read OpenSpec data only through the `openspec` CLI's JSON output or the files OpenSpec documents as its format, and SHALL report the installed OpenSpec version it detected in `openspec-arch status`.
+### Requirement: OpenSpec read from its documented files
+openspec-arch SHALL read specs, change deltas and archived deltas from the files in OpenSpec's documented format, within the snapshot being processed, and SHALL NOT import OpenSpec internals. It SHALL use the `openspec` CLI only for version detection and lifecycle operations, and SHALL report the detected version in `openspec-arch status`.
 
 #### Scenario: Version reported
 - **WHEN** `openspec-arch status` runs with OpenSpec 2.2.0 installed

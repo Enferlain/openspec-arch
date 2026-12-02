@@ -18,7 +18,7 @@
 
 - [ ] 3.1 Implement citation extraction from mdast (skipping code and inline code, `\§` escapes, trailing-dot handling) and relationship kinds by location; verify tests for citation-syntax, ignored-citation and location scenarios
 - [ ] 3.2 Implement redundant and uncited `requires` detection; verify tests for both scenarios
-- [ ] 3.3 Implement `§spec:` slugs and resolution against OpenSpec main specs via `integrations/openspec`, slug-collision errors, derived renames from archived `RENAMED` deltas, and change-delta resolution; verify tests using a fixture with an archived rename and a change adding a requirement
+- [ ] 3.3 Implement the OpenSpec spec parser over `FileSource` (main specs, change deltas, archived deltas), delta application (ADDED, MODIFIED, REMOVED, RENAMED), `§spec:` slugs, slug-collision errors, derived renames, change-view resolution and pending references in accepted architecture; verify tests using fixtures with an archived rename and a change that adds, renames and removes requirements, plus a contract test against `openspec show --type spec --json`
 - [ ] 3.4 Implement code/test scanning over globs from `arch.yaml` with scan coverage counts, and bead citation reading through `bd --json`; verify tests for docstring, moved-file and bead-citation scenarios (bd stubbed by a fixture script on PATH)
 - [ ] 3.5 Implement renamed/removed/unknown citation resolution and the reverse index behind `openspec-arch impact <id>`; verify tests for reverse lookup grouped by kind
 - [ ] 3.6 Document the citation grammar and relationship table in `docs/references.md`; verify its examples in a test
@@ -27,12 +27,12 @@
 
 - [ ] 4.1 Implement the canonical renderer and `normalizer: 1` (D5), including requires-set inclusion and spec-requirement blocks; verify tests for rewrap, code-indentation, list-nesting and requires-order scenarios
 - [ ] 4.2 Implement `FileSource` for working tree, Git index and revision, and the content-hash parse cache under the Git path (D4); verify tests that the same model is produced from each source for a committed, unmodified tree
-- [ ] 4.3 Implement the project model with accepted tree, per-change overlays, change-scoped resolution and cross-change notices (D6); verify tests for the overlay-isolation scenario with two changes
+- [ ] 4.3 Implement the project model with accepted tree, whole-document overlays that hide every ID of the replaced document, change-scoped resolution and cross-change notices (D6); verify tests for overlay isolation with two changes, an overlay removing a section, and a section moved between overlaid documents
 
 ## 5. Validation
 
 - [ ] 5.1 Implement `validate` checks and finding objects with stable identities, severities, coverage and recommended actions, in text and `--json`; verify tests for each error and warning type and the same-finding-twice scenario
-- [ ] 5.2 Implement `--area`, changed-scope (`--since <rev>`), staged-snapshot and `--ci <rev>` modes; verify tests for changed-scope duplicate detection, unstaged-fix and untracked-file scenarios
+- [ ] 5.2 Implement `--area`, changed-scope (`--since <rev>`), staged-snapshot and `--ci <rev>` modes with specs read from the same snapshot, and live-state labelling for bead-dependent findings; verify tests for changed-scope duplicate detection, unstaged-fix, untracked-file, staged-spec-differs and bead-finding scenarios
 - [ ] 5.3 Implement `validate --fix` for renamed citations only, and coverage reporting for empty projects and unavailable CLIs; verify tests for fix, nothing-enrolled and OpenSpec-missing scenarios
 - [ ] 5.4 Implement pre-commit hook installation that chains with existing hooks; verify a test repository with an existing Beads-style hook runs both after installation
 - [ ] 5.5 Document validation, finding format and hook installation in `docs/validation.md`; verify the documented JSON example matches `validate --json` output for its fixture
@@ -50,10 +50,10 @@
 
 - [ ] 7.1 Implement computed authority and the `overlay` command writing `arch-base`; verify tests for direct-edit-unaccepted and proposal-committed scenarios
 - [ ] 7.2 Implement stale-base detection; verify tests for detail-edited-after-overlay and competing-proposal scenarios
-- [ ] 7.3 Implement the transaction journal and recovery (D7), then `accept` with TTY check, diff/consumer display, confirmation, acceptance records and review carry-over; verify tests for no-terminal, declined, duplicate-ID-rollback, simulated-crash recovery and carry-over scenarios (TTY simulated in tests)
+- [ ] 7.3 Implement the transaction journal and recovery (D7), then `accept` promoting whole overlay documents (section IDs select their document) with TTY check, ID-diff/consumer display, confirmation, removed-ID citation check, acceptance records and review carry-over; verify tests for no-terminal, declined, accepting-by-section-ID, removed-ID-still-cited, duplicate-ID-rollback, simulated-crash recovery and carry-over scenarios (TTY simulated in tests)
 - [ ] 7.4 Implement `editorial`, `seen` and `withdraw`; verify tests for agent-rewords and editorial-pending scenarios
 - [ ] 7.5 Implement `mv` on the transaction mechanism, moving records and rewriting citations (beads only with `--beads`); verify tests for rename-with-code-citations and target-exists scenarios
-- [ ] 7.6 Implement the archive check (remaining overlays, reconciled overlays removed, surviving references, blocking obligations); verify the archiving-with-pending-overlay scenario
+- [ ] 7.6 Implement the archive check (remaining overlays, reconciled overlays removed, surviving references evaluated against the specs after the change's deltas are synchronized, blocking obligations); verify the archiving-with-pending-overlay and reference-broken-by-the-sync scenarios
 - [ ] 7.7 Write `accept --help` and `docs/acceptance.md` stating the safeguard is not a security boundary; verify the help-text scenario
 
 ## 8. Context
@@ -77,8 +77,8 @@
 
 ## 10. Claude Code adapter
 
-- [ ] 10.1 Verify the installed Claude Code's hook payloads (session ID, SessionStart source values, PostToolUse fields for Read, Grep and Bash, additional-context output) and record them with captured samples in `docs/adapters/claude-code.md`
-- [ ] 10.2 Implement `hook claude-code <event>` for the events in design D11 using the captured samples as test inputs; verify tests for read, grep, Bash search, bead-create and compaction events
+- [ ] 10.1 Verify the installed Claude Code's hook payloads (session ID, SessionStart source values, PostToolUse fields for Read, Grep and Bash, PreToolUse blocking with a reason, additional-context output) and record them with captured samples in `docs/adapters/claude-code.md`
+- [ ] 10.2 Implement `hook claude-code <event>` for the events in design D11 using the captured samples as test inputs; verify tests for read, grep, Bash search, compaction, and bead writes (blocked once for unseen text, allowed when seen, post-write unresolved IDs, blocking disabled)
 - [ ] 10.3 Implement `init --adapter claude-code` merging hooks and the accept permission rule into `.claude/settings.json`; verify merging preserves existing hooks and settings
 - [ ] 10.4 Implement time limits and failure notes; verify the CLI-error-during-read scenario
 - [ ] 10.5 Verify manually in a Claude Code session on a fixture project that reading an architecture file adds context and that running `openspec-arch accept` prompts for permission; record the result in the adapter doc
@@ -86,8 +86,8 @@
 
 ## 11. Maintenance and code evidence
 
-- [ ] 11.1 Implement `maintain` dry run and apply, the finding-to-bead footer, update-not-duplicate behavior and the finding-handling table; verify repeated-maintenance, new-revision and broken-reference-blocks scenarios against a stub `bd`
-- [ ] 11.2 Implement principle triage beads, bead freshness from `updated_at` with `--since`, and closed-bead impact reporting; verify the principle-triaged, cited-contract-changed and closed-bead scenarios
+- [ ] 11.1 Implement `maintain` dry run and apply, the finding-to-bead metadata key, update-not-duplicate behavior and the finding-handling table; verify repeated-maintenance, new-revision and broken-reference-blocks scenarios against a stub `bd` (finding identity stored in bead metadata)
+- [ ] 11.2 Implement principle triage beads, `review --bead` writing per-reference baselines to bead metadata, the creation-time fallback baseline, and closed-bead impact reporting; verify the principle-triaged, progress-update-does-not-reset, bead-reviewed, cited-contract-changed and closed-bead scenarios
 - [ ] 11.3 Implement `maintain --package` review packages and recording of agent findings as proposals; verify package-for-area and agent-reports-contradiction scenarios
 - [ ] 11.4 Implement the provider interface, degraded-coverage reporting and candidate labelling; verify provider-absent, unsupported-question and stale-index scenarios with a stub provider
 - [ ] 11.5 Implement the Codebase Memory provider over its CLI, verified against the installed `codebase-memory` version on a fixture project

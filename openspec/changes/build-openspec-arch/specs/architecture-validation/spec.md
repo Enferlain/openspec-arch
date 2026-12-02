@@ -52,6 +52,17 @@ Validation SHALL support `--area <id>` and changed-scope checks against a Git re
 - **WHEN** validation runs on the changes since `main` and one changed file introduces an ID already declared elsewhere
 - **THEN** the duplicate-ID error is reported
 
+### Requirement: Snapshot-consistent resolution
+When validating the working tree, the Git index or a revision, all architecture, OpenSpec specs, change deltas and archived rename deltas SHALL be read from that same snapshot. Beads and code-evidence providers SHALL be reported as live external state in any finding that depends on them.
+
+#### Scenario: Staged spec differs from working tree
+- **WHEN** the staged version of a spec lacks a requirement that the working-tree version has, and staged architecture cites it
+- **THEN** validation of the staged snapshot reports the reference as unresolved
+
+#### Scenario: Finding depends on a bead
+- **WHEN** a `--ci` finding concerns a bead's citation
+- **THEN** the finding states that bead data was read live, not from the revision
+
 ### Requirement: Commit gate
 The tool SHALL provide a Git pre-commit hook that validates the staged snapshot, not the working tree, and SHALL install it by chaining with any existing hook, including Beads' hooks, without replacing them.
 

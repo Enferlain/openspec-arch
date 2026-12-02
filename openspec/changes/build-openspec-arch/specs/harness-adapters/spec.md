@@ -14,15 +14,26 @@ Every harness adapter SHALL implement each behavior as a call to the openspec-ar
 - **THEN** it receives the same output a hook would have injected
 
 ### Requirement: Claude Code adapter events
-The Claude Code adapter SHALL run `prime` at session start and after compaction, notify the CLI of compaction for deduplication, add file-range context after reads of architecture files, add search context after Grep and after shell commands whose output contains architecture paths, and show governing text for cited IDs when a bead is created or updated.
+The Claude Code adapter SHALL run `prime` at session start and after compaction, notify the CLI of compaction for deduplication, add file-range context after reads of architecture files, add search context after Grep and after shell commands whose output contains architecture paths, and check bead writes before and after they run.
 
 #### Scenario: Read of an architecture file
 - **WHEN** the agent reads lines 40–90 of `openspec/architecture/runstate.md` in Claude Code
 - **THEN** the adapter calls `context --file openspec/architecture/runstate.md --lines 40:90` with the session ID and adds its output to the agent's context
 
-#### Scenario: Bead creation
-- **WHEN** the agent runs `bd create` with a description citing `§runstate.publication`
-- **THEN** the adapter adds the governing text of `runstate.publication` to the agent's context
+### Requirement: Bead writes get governing text before they land
+Before a `bd create` or `bd update` that cites IDs runs, the Claude Code adapter SHALL block it once and return the cited governing text when that text has not been shown in the session at its current fingerprint, and SHALL let it run otherwise. After the write, it SHALL report cited IDs that do not resolve. Pre-write blocking SHALL be configurable.
+
+#### Scenario: Bead cites text not yet seen
+- **WHEN** the agent runs `bd create` citing `§runstate.publication` and that governing text has not been shown in the session
+- **THEN** the command is blocked once with the governing text of `runstate.publication`, and a retried command runs
+
+#### Scenario: Bead cites text already seen
+- **WHEN** the governing text of `runstate.publication` was already shown in the session at its current fingerprint
+- **THEN** the `bd create` runs without being blocked
+
+#### Scenario: Pre-write blocking disabled
+- **WHEN** `arch.yaml` disables pre-write blocking
+- **THEN** the command runs and the adapter adds the governing text after it
 
 ### Requirement: Accept permission rule
 The Claude Code adapter SHALL install a permission rule that makes `openspec-arch accept` require the user's approval, in addition to the terminal requirement, and its documentation SHALL state that whether permission modes bypass the rule is unverified.

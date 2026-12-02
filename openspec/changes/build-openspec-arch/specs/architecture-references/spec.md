@@ -61,11 +61,22 @@ When a spec reference does not resolve, the tool SHALL follow `## RENAMED Requir
 - **THEN** `§spec:export/legacy-export` resolves to `Portable export` with a renamed-reference warning
 
 ### Requirement: Spec references inside a change
-When resolving in the context of a change, spec references SHALL also resolve against that change's ADDED and MODIFIED delta requirements, labelled as proposed.
+In a change's context, spec references SHALL resolve against the main specs with that change's deltas applied: ADDED and MODIFIED requirements resolve labelled proposed, a RENAMED requirement's old slug resolves to its new name with a warning, and a requirement the change REMOVES SHALL be reported as an error where cited.
 
 #### Scenario: Reference to a requirement added by the change
 - **WHEN** a change adds requirement "Portable export" and its overlay cites `§spec:export/portable-export`
-- **THEN** in that change's context the reference resolves, labelled proposed, and outside it the reference is unresolved
+- **THEN** in that change's context the reference resolves, labelled proposed
+
+#### Scenario: Reference to a requirement the change removes
+- **WHEN** a change removes requirement "Legacy export" and its overlay cites `§spec:export/legacy-export`
+- **THEN** in that change's context the citation is reported as an error
+
+### Requirement: Pending spec references in accepted architecture
+In accepted architecture, a spec reference that resolves only through an active change's deltas SHALL be reported as a warning naming that change, not as an error. A spec reference that no main spec or active change provides SHALL be an error.
+
+#### Scenario: Architecture accepted before spec sync
+- **WHEN** an overlay citing `§spec:export/portable-export`, added by change `c1`, is accepted before `c1` is archived
+- **THEN** validation warns that the reference is pending in `c1`
 
 ### Requirement: Renamed and removed ID citations
 A citation of a renamed ID SHALL resolve to its current ID with a warning, and `validate --fix` SHALL rewrite it. A citation of a removed ID SHALL be a validation error naming the recorded replacement when one exists. A citation of an unknown ID SHALL be a validation error.

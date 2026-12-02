@@ -100,8 +100,10 @@ For a section, the sorted `requires` set is appended. The fingerprint is `sha256
 
 ### D6. Resolution model and overlays
 
-`model` holds the accepted tree plus, for each change, an overlay map from ID to the overlay unit.
-- Resolving with change `c` looks up `c`'s overlay first, then the accepted tree. Other changes are only consulted to produce notices.
+`model` holds the accepted tree plus, for each change, a set of overlay documents keyed by relative path. An overlay is a whole-document replacement, and its effect is computed per document, not per ID.
+- To build change `c`'s view, start from the accepted tree. For each of `c`'s overlay documents, remove every ID declared by the accepted document at that path, then add every ID the overlay declares. An ID the overlay leaves out is removed in `c`'s view and never falls back to accepted text. A section moved between two overlaid documents resolves to its new home. A section that appears in an overlay while still declared in a non-overlaid accepted document is a duplicate (spec: architecture-acceptance).
+- Other changes are only consulted to produce notices.
+- `accept` works per overlay document. A section ID given to it selects the overlay document containing it. The confirmation shows the document's ID diff: added, changed and removed IDs.
 - An overlay file holds the whole replacement document at the same relative path. Its `base` is written in the overlay's frontmatter as `arch-base: sha256:…`, computed over the full canonical rendering of every unit it replaces.
 - `openspec-arch overlay <id> --change <c>` creates an overlay by copying the accepted document and recording its base. This gives agents a correct starting point and spares them computing hashes.
 - An overlay whose text is identical to the accepted text counts as "reconciled". The archive gate accepts it and the tool removes it (spec: architecture-acceptance, archive gate).
@@ -125,7 +127,8 @@ If the journal exists when a command starts, the tool restores the original cont
 | Review | `openspec/.arch/reviews/<consumer-id>.yaml`, `openspec/changes/<c>/.arch/reviews/<consumer-id>.yaml` | Per-relationship fingerprints for both sides |
 | Acceptance | `openspec/.arch/acceptance/<id>.yaml` | Latest acceptance plus editorial chain and `seen` marker |
 | Principle triage | `openspec/.arch/triage/<principle-id>.yaml` | Fingerprint triaged against, affected consumers chosen |
-| Bead finding map | Bead description footer `openspec-arch-finding: <finding-id>` | Carried by the bead itself; no repository state |
+| Bead finding map | Bead metadata key `openspec-arch.finding` | Set through `bd update --set-metadata`; no repository state |
+| Bead review baseline | Bead metadata key `openspec-arch.reviewed`: JSON map from cited reference to fingerprint | Written only by `review --bead`; other bead updates never touch it |
 
 All YAML is written by one serializer with fixed key order, dependencies sorted by ID, and a `version: 1` header. `review` implements the stale-write check by comparing a hash of the record file and the fingerprints taken when the review was presented with the values just before writing.
 
@@ -152,20 +155,31 @@ The first explicitly requested slice is always emitted. Exit code 3 marks an inc
 
 The dedupe ledger is `$(git-path)/openspec-arch/sessions/<session-id>.json`. It maps each ID to the fingerprint last shown. `openspec-arch session --compacted <id>` clears it, and ledgers older than 7 days are pruned whenever one is written.
 
-### D10. Beads and OpenSpec through their CLIs
+### D10. OpenSpec from the snapshot, Beads as live state
 
-- **Beads** is accessed only through `bd … --json`:
-  - `show` and `list` to read citations, `updated_at` and status;
-  - `create` and `update` for maintenance with the apply flag;
+- **OpenSpec specs come from the snapshot.** `integrations/openspec` parses spec files in OpenSpec's documented format through the same `FileSource` as architecture (D4):
+  - main specs (`openspec/specs/**/spec.md`);
+  - active change deltas;
+  - archived deltas.
+
+  Validating the index or a revision therefore never mixes in working-tree specs.
+- **The spec model can apply a change's deltas.** It handles ADDED, MODIFIED, REMOVED and RENAMED, which gives:
+  - each change's view;
+  - pending-reference detection in accepted architecture;
+  - the archive check's evaluation of the specs as they will be after the sync (spec: architecture-references, architecture-acceptance).
+- **The OpenSpec CLI** is used only for `openspec --version` and lifecycle detection. Lifecycle integration is enabled only when the detected version supports `lifecycle:`.
+- **A contract test guards against format drift.** It compares the parser with `openspec show --type spec --json` on fixture specs under the installed OpenSpec, and fails when the two disagree.
+- **Beads** is live external state, accessed only through `bd … --json`:
+  - `show` and `list` to read citations, `created_at`, metadata and status;
+  - `create` and `update` (including `--set-metadata`) for maintenance and bead reviews;
   - `memories` for migration.
 
-  A bead's freshness baseline is the last commit before its `updated_at` (`git rev-list -1 --before=<updated_at> HEAD`). That's computed and needs no stored state (spec: architecture-maintenance).
-- **OpenSpec** is accessed through:
-  - `openspec --version` to detect the version;
-  - `openspec list --specs --json` and `openspec show --type spec --json` for specs;
-  - the documented delta format of the files under `openspec/changes/archive/*/specs/` for `RENAMED` pairs.
+  Findings that depend on bead data say they were read live.
+- **A bead's baseline per cited reference:**
+  - the fingerprint recorded under `openspec-arch.reviewed`, if there is one;
+  - otherwise, the governing content at the last commit before its `created_at`.
 
-  Lifecycle integration is enabled only when the detected version supports `lifecycle:`. Version detection is tested against 2.2.0.
+  `created_at` never changes, so ordinary progress updates can't reset a baseline (spec: architecture-maintenance).
 
 ### D11. Claude Code adapter
 
@@ -177,11 +191,14 @@ The adapter is one Node entry script, `openspec-arch hook claude-code <event>`. 
 | SessionStart | compact | `session --compacted`, then `prime` |
 | PostToolUse | Read | `context --file … --lines …` for architecture paths |
 | PostToolUse | Grep, Bash | search context from output `path:line:` prefixes |
-| PostToolUse | Bash running `bd create` or `bd update` | governing text for IDs cited in the command |
+| PreToolUse | Bash running `bd create` or `bd update` | block once with the cited governing text if it hasn't been shown this session at its current fingerprint; otherwise allow |
+| PostToolUse | Bash running `bd create` or `bd update` | report cited IDs that don't resolve |
 
-`openspec-arch init --adapter claude-code` writes these into `.claude/settings.json`, merging with existing hooks, together with a permission `ask` rule for `Bash(openspec-arch accept:*)`. Each hook has a time limit. A failure becomes a note in the agent's context, never a block.
+No hook runs while the agent is composing a bead. The earliest point is the finished command. Blocking it once with the governing text lets the agent revise the bead before it lands. The session ledger (D9) records what was shown, so a retry, or a bead whose cited text was already shown, runs unblocked. Pre-write blocking can be switched off in `arch.yaml`. The adapter then adds the text after the write instead.
 
-The exact payload field names are verified against the installed Claude Code before this is built (task 10.1): session ID, compaction source, PostToolUse output for Read, Grep and Bash. Anything that differs changes only this adapter.
+`openspec-arch init --adapter claude-code` writes these into `.claude/settings.json`, merging with existing hooks, together with a permission `ask` rule for `Bash(openspec-arch accept:*)`. Each hook has a time limit. A failure becomes a note in the agent's context, never a block. The deliberate bead-write block is the one exception.
+
+The exact payload field names are verified against the installed Claude Code before this is built (task 10.1): session ID, compaction source, PostToolUse output for Read, Grep and Bash, and how PreToolUse blocks with a reason. Anything that differs changes only this adapter.
 
 The active change is taken from, in order:
 1. a path inside `openspec/changes/<c>/`;
@@ -220,7 +237,8 @@ This repository adopts openspec-arch for its own architecture once acceptance wo
 - **[OpenSpec CLI output or delta format changes]** → All OpenSpec access goes through `integrations/openspec`, contract-tested against the installed version. The version is reported in `status`.
 - **[Lifecycle actions not released]** → The archive check also runs from skill instructions. Lifecycle integration is enabled only when detected.
 - **[Hook latency on large repositories]** → The parse cache is keyed by content hash, and hooks parse only the files touched. If the time limit is exceeded, a note replaces the context.
-- **[Beads `updated_at` moves on unrelated edits]** → The baseline then moves forward and can hide a change that happened earlier. That's accepted for now, since it errs toward fewer notices. A bead can be checked against an explicit revision with `context --bead <id> --since <rev>`.
+- **[Spec parser drifts from OpenSpec's format]** → A contract test against the installed `openspec show --json` catches drift. The parser lives only in `integrations/openspec`.
+- **[Pre-write bead blocking annoys agents]** → It blocks once per unseen governing text per session, and it can be switched off.
 - **[Interrupted acceptance]** → The journal is restored on the next command, and the restoration is reported.
 
 ## Migration Plan
