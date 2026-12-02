@@ -1,0 +1,97 @@
+#!/usr/bin/env node
+import { readFileSync, realpathSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { ExitCode } from "./exit-codes.js";
+import { emit, type Writer } from "./output.js";
+
+/** A subcommand. Commands are registered here as task groups add them. */
+export interface Command {
+  name: string;
+  summary: string;
+  run(args: string[], io: Io): Promise<ExitCode> | ExitCode;
+}
+
+export interface Io {
+  stdout: Writer;
+  stderr: Writer;
+  cwd: string;
+}
+
+export const commands: Command[] = [];
+
+export function version(): string {
+  const pkgUrl = new URL("../../package.json", import.meta.url);
+  const pkg = JSON.parse(readFileSync(pkgUrl, "utf8")) as { version: string };
+  return pkg.version;
+}
+
+export function helpText(): string {
+  const lines = [
+    "openspec-arch: persistent, addressable architecture for OpenSpec",
+    "",
+    "Usage: openspec-arch <command> [options]",
+    "",
+  ];
+  if (commands.length === 0) {
+    lines.push("No commands are available yet.");
+  } else {
+    lines.push("Commands:");
+    const width = Math.max(...commands.map((c) => c.name.length));
+    for (const c of commands) lines.push(`  ${c.name.padEnd(width)}  ${c.summary}`);
+  }
+  lines.push(
+    "",
+    "Global options:",
+    "  --json        Write machine-readable JSON",
+    "  -h, --help    Show help",
+    "  -V, --version Show the version",
+    "",
+    "Exit codes: 0 success, 1 findings or refused, 2 usage error, 3 incomplete context.",
+  );
+  return lines.join("\n");
+}
+
+export async function main(argv: string[], io: Io): Promise<ExitCode> {
+  const json = argv.includes("--json");
+  const [first, ...rest] = argv.filter((a) => a !== "--json");
+
+  if (first === undefined || first === "-h" || first === "--help" || first === "help") {
+    emit(io.stdout, { data: { commands: commands.map((c) => ({ name: c.name, summary: c.summary })) }, text: helpText() }, json);
+    return ExitCode.Ok;
+  }
+  if (first === "-V" || first === "--version") {
+    const v = version();
+    emit(io.stdout, { data: { packageVersion: v }, text: v }, json);
+    return ExitCode.Ok;
+  }
+
+  const command = commands.find((c) => c.name === first);
+  if (command === undefined) {
+    io.stderr.write(`openspec-arch: unknown command '${first}'. Run 'openspec-arch --help'.\n`);
+    return ExitCode.Usage;
+  }
+  return command.run(json ? [...rest, "--json"] : rest, io);
+}
+
+function isEntryPoint(): boolean {
+  const entry = process.argv[1];
+  if (entry === undefined) return false;
+  try {
+    return realpathSync(entry) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false;
+  }
+}
+
+if (isEntryPoint()) {
+  const io: Io = { stdout: process.stdout, stderr: process.stderr, cwd: process.cwd() };
+  main(process.argv.slice(2), io).then(
+    (code) => {
+      process.exitCode = code;
+    },
+    (error: unknown) => {
+      process.stderr.write(`openspec-arch: internal error: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}\n`);
+      process.exitCode = ExitCode.Findings;
+    },
+  );
+}

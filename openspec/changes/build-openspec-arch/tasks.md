@@ -2,9 +2,9 @@
 
 ## 1. Package setup
 
-- [ ] 1.1 Create `package.json` (name `openspec-arch`, `bin`, `engines.node >=20.19`, ESM), `tsconfig.json` (strict), vitest config and pnpm lockfile; verify `pnpm install`, `pnpm build` and `pnpm test` succeed on an empty test suite
-- [ ] 1.2 Add the `src/` module layout from design D3 with a CLI entry that prints help and version, plus the shared exit-code and `--json` output conventions (D12); verify `node dist/cli/index.js --help` lists no commands yet and exits 0
-- [ ] 1.3 Add test helpers that create temporary Git repositories with given files, staged changes and commits; verify a sample test creates a repo, commits and reads it back
+- [x] 1.1 Create `package.json` (name `openspec-arch`, `bin`, `engines.node >=20.19`, ESM), `tsconfig.json` (strict), vitest config and pnpm lockfile; verify `pnpm install`, `pnpm build` and `pnpm test` succeed on an empty test suite
+- [x] 1.2 Add the `src/` module layout from design D3 with a CLI entry that prints help and version, plus the shared exit-code and `--json` output conventions (D12); verify `node dist/cli/index.js --help` lists no commands yet and exits 0
+- [x] 1.3 Add test helpers that create temporary Git repositories with given files, staged changes and commits; verify a sample test creates a repo, commits and reads it back
 
 ## 2. Document model
 

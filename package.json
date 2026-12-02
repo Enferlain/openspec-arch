@@ -1,0 +1,33 @@
+{
+  "name": "openspec-arch",
+  "version": "0.0.0",
+  "description": "Persistent, addressable architecture for OpenSpec: stable IDs, selective context and dependency-aware freshness.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "bin": {
+    "openspec-arch": "dist/cli/index.js"
+  },
+  "files": [
+    "dist",
+    "schemas",
+    "skills"
+  ],
+  "engines": {
+    "node": ">=20.19"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.check.json",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Enferlain/openspec-arch.git"
+  },
+  "devDependencies": {
+    "@types/node": "^20.19.43",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}
