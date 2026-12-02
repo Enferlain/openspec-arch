@@ -1,16 +1,21 @@
 /**
- * Transactions over working-tree files (design D7): `accept`, `withdraw` and
- * `mv` compute every write in memory, validate the result, then apply it
- * under a journal holding the original contents. An interrupted transaction
- * is undone by the next command, so files are either all changed or all as
- * before.
+ * Transactions over working-tree files (design D7): `accept`, `withdraw`,
+ * `mv`, `overlay` and `archive-check` compute every write in memory from one
+ * snapshot, validate the result, then apply it under the project lock and a
+ * journal holding the original contents. Under the lock, every file is first
+ * checked to be as the snapshot saw it, so a plan made before another
+ * writer's change is refused instead of overwriting it. An interrupted
+ * transaction is undone by the next command, so files are either all changed
+ * or all as before.
  */
 import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, writeFileSync, writeSync } from "node:fs";
 import { hostname } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { createHash } from "node:crypto";
-import type { FileSource, ListResult, ReadResult } from "../integrations/git/file-source.js";
-import { gitPath } from "../integrations/git/git-sources.js";
+import { contentState } from "../freshness/records.js";
+import { WorkingTreeSource, type FileSource, type ListResult, type ReadResult } from "../integrations/git/file-source.js";
+import { journalPath, lockPath, lockProject, readOwner, running } from "../model/lock.js";
+
+export { journalPath } from "../model/lock.js";
 
 /** One planned change: new content, or `null` to delete the file. */
 export interface PlannedWrite {
@@ -30,17 +35,43 @@ interface Journal {
   files: { path: string; original: string | null }[];
 }
 
-/** A key for one project: several projects in one Git repository each have their own journal. */
-const projectKey = (root: string): string => createHash("sha256").update(resolve(root)).digest("hex").slice(0, 16);
+/**
+ * The working tree as one snapshot: each file is read once, and reads again
+ * return what was read first. Plans are computed from it, and `state` says
+ * what each file was when planned.
+ */
+export class SnapshotSource implements FileSource {
+  private readonly base: FileSource;
+  private readonly reads = new Map<string, ReadResult>();
 
-/** Where the journal lives: inside the Git directory, beside the parse cache, one per project. */
-export function journalPath(root: string): string {
-  const name = `openspec-arch/transaction-${projectKey(root)}.journal`;
-  return gitPath(root, name) ?? join(root, "openspec/.arch", `.transaction-${projectKey(root)}.journal`);
+  constructor(root: string) {
+    this.base = new WorkingTreeSource(root);
+  }
+
+  list(dir: string): ListResult {
+    return this.base.list(dir);
+  }
+
+  read(path: string): ReadResult {
+    let r = this.reads.get(path);
+    if (r === undefined) {
+      r = this.base.read(path);
+      this.reads.set(path, r);
+    }
+    return r;
+  }
+
+  /** The state (see `fileState`) of a file as this snapshot sees it. */
+  state(path: string): string {
+    const r = this.read(path);
+    return r.kind === "ok" ? contentState(r.text) : r.kind === "missing" ? "absent" : `unreadable:${r.message}`;
+  }
+
+  /** What each written file must still be for a plan from this snapshot to apply. */
+  expected(writes: PlannedWrite[]): Map<string, string> {
+    return new Map(writes.map((w) => [w.path, this.state(w.path)]));
+  }
 }
-
-/** The lock held while a transaction runs, taken before anything is read. */
-const lockPath = (root: string): string => journalPath(root).replace(/\.journal$/, ".lock");
 
 /** Directories never removed when a deletion empties them. */
 const KEEP = /^openspec(\/(architecture|changes|\.arch|changes\/[^/]+))?$/;
@@ -80,6 +111,8 @@ function writeFile(root: string, path: string, content: Buffer | string | null):
   }
 }
 
+export class TransactionError extends Error {}
+
 /** Put every file back; one that fails doesn't stop the rest, and is reported after. */
 function restore(root: string, record: Journal): void {
   const failed: string[] = [];
@@ -93,63 +126,38 @@ function restore(root: string, record: Journal): void {
   if (failed.length > 0) throw new TransactionError(`could not restore ${failed.join("; ")}`);
 }
 
-export class TransactionError extends Error {}
-
-interface Owner {
-  pid: number;
-  host: string;
-}
-
-/** Whether the process that wrote a lock or journal may still be running. */
-const running = (owner: Owner): boolean => owner.host === hostname() && owner.pid !== process.pid && alive(owner.pid);
-
-function readOwner(path: string): Owner | undefined {
+function diskState(root: string, path: string): string {
   try {
-    const v = JSON.parse(readFileSync(path, "utf8")) as Partial<Owner>;
-    return typeof v.pid === "number" && typeof v.host === "string" ? { pid: v.pid, host: v.host } : undefined;
-  } catch {
-    return undefined;
+    return contentState(readFileSync(join(root, path)));
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    return code === "ENOENT" || code === "ENOTDIR" ? "absent" : `unreadable:${error instanceof Error ? error.message : String(error)}`;
   }
 }
 
-function acquire(root: string): string {
-  const lock = lockPath(root);
-  mkdirSync(dirname(lock), { recursive: true });
-  for (let attempt = 0; ; attempt++) {
-    try {
-      const fd = openSync(lock, "wx");
-      try {
-        writeSync(fd, JSON.stringify({ pid: process.pid, host: hostname() }));
-      } finally {
-        closeSync(fd);
-      }
-      return lock;
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-      // A lock left by a process that is gone, with no journal to recover, is stale.
-      const owner = readOwner(lock);
-      if (attempt === 0 && owner !== undefined && !running(owner) && owner.pid !== process.pid && !existsSync(journalPath(root))) {
-        rmSync(lock, { force: true });
-        continue;
-      }
-      throw new TransactionError(`another openspec-arch operation is in progress (lock '${lock}')`);
-    }
-  }
+export interface ApplyOptions {
+  /** What each file must still be (see `SnapshotSource.expected`); checked under the lock before anything is written. */
+  expected?: Map<string, string>;
+  /** The caller holds the project lock already. */
+  held?: boolean;
+  /** Stop after that many writes, leaving the journal behind as a crash would, to test recovery. */
+  crashAfter?: number;
 }
 
 /**
- * Apply writes as one transaction: take the project's lock, record the
- * original contents in a journal (written whole, then renamed into place),
- * write, then remove the journal. If a write fails, everything already
- * written is restored before the error is reported. `crashAfter` stops after
- * that many writes, leaving the journal behind as a crash would, to test
- * recovery.
+ * Apply writes as one transaction: take the project lock, check every file is
+ * as planned, record the original contents in a journal (written whole, then
+ * renamed into place), write, then remove the journal. If a write fails,
+ * everything already written is restored before the error is reported.
  */
-export function applyWrites(root: string, operation: string, writes: PlannedWrite[], options: { crashAfter?: number } = {}): void {
-  const lock = acquire(root);
+export function applyWrites(root: string, operation: string, writes: PlannedWrite[], options: ApplyOptions = {}): void {
+  const lock = options.held === true ? { release: () => undefined } : lockProject(root);
+  if ("locked" in lock) throw new TransactionError(`another openspec-arch operation is in progress (lock '${lock.locked}')`);
   const journal = journalPath(root);
   let record: Journal;
   try {
+    const changed = [...(options.expected ?? new Map<string, string>())].filter(([path, state]) => diskState(root, path) !== state).map(([path]) => path);
+    if (changed.length > 0) throw new TransactionError(`${changed.map((p) => `'${p}'`).join(", ")} changed after the operation was planned; nothing was changed, run it again`);
     record = {
       version: 1,
       operation,
@@ -161,6 +169,7 @@ export function applyWrites(root: string, operation: string, writes: PlannedWrit
         return { path: w.path, original: existsSync(full) ? readFileSync(full).toString("base64") : null };
       }),
     };
+    mkdirSync(dirname(journal), { recursive: true });
     const temp = `${journal}.${process.pid}.tmp`;
     const fd = openSync(temp, "w");
     try {
@@ -171,7 +180,7 @@ export function applyWrites(root: string, operation: string, writes: PlannedWrit
     }
     renameSync(temp, journal);
   } catch (error) {
-    rmSync(lock, { force: true });
+    lock.release();
     throw error;
   }
   let done = 0;
@@ -185,11 +194,11 @@ export function applyWrites(root: string, operation: string, writes: PlannedWrit
     if (error instanceof TransactionError && error.message === "simulated crash") throw error;
     restore(root, record);
     rmSync(journal, { force: true });
-    rmSync(lock, { force: true });
+    lock.release();
     throw new TransactionError(`${error instanceof Error ? error.message : String(error)}; every file was restored`);
   }
   rmSync(journal, { force: true });
-  rmSync(lock, { force: true });
+  lock.release();
 }
 
 /**
@@ -221,15 +230,6 @@ export function recoverTransaction(root: string): { operation: string; files: st
   rmSync(journal, { force: true });
   rmSync(lock, { force: true });
   return { operation: record.operation, files: record.files.map((f) => f.path) };
-}
-
-function alive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === "EPERM";
-  }
 }
 
 /** A snapshot with planned writes applied on top of another: what a transaction would produce. */

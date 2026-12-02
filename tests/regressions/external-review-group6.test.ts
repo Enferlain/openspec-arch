@@ -107,11 +107,16 @@ describe("external review of group 6", () => {
       expect(repo.read(path)).toContain("# concurrent");
     });
 
-    it("writers of the same record are serialized by a lock", () => {
+    it("writers are serialized by the project lock", async () => {
       repo = createTestRepo({ "openspec/config.yaml": "schema: spec-driven\n" });
-      const path = "openspec/.arch/reviews/b.yaml";
-      repo.write({ [`${path}.lock`]: "" });
-      expect(writeRecord(repo.root, path, "x", "absent", { waitMs: 50 })).toEqual({ locked: `${path}.lock` });
+      const { lockPath } = await import("../../src/model/lock.js");
+      const { hostname } = await import("node:os");
+      const { mkdirSync } = await import("node:fs");
+      const { dirname } = await import("node:path");
+      // Held by a live process (the test runner's parent).
+      mkdirSync(dirname(lockPath(repo.root)), { recursive: true });
+      writeFileSync(lockPath(repo.root), JSON.stringify({ pid: process.ppid, host: hostname() }));
+      expect(writeRecord(repo.root, "openspec/.arch/reviews/b.yaml", "x", "absent", { waitMs: 50 })).toEqual({ locked: lockPath(repo.root) });
     });
   });
 

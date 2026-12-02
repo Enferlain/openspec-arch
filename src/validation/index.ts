@@ -121,6 +121,8 @@ const ACTIONS: Record<string, string> = {
   "orphaned-review": "Remove the entry from the record; it no longer applies.",
   "unaccepted-governing":
     "The maintainer accepts it at a terminal (`openspec-arch accept <id> --decision <source>`). An edit belongs in a change instead (`openspec-arch overlay <id> --change <change>`), or, if its meaning is unchanged, is recorded with `openspec-arch editorial <id> --reason <text>`.",
+  "unaccepted-removal":
+    "Restore the ID, or have the maintainer accept its removal (`openspec-arch accept <id> --decision <source>`). Record it in ids.yaml as removed or renamed so citations of it are explained.",
   "unverifiable-acceptance": "Have the maintainer accept the ID again, so it is recorded under the current normalizer.",
   "orphaned-acceptance": "Remove the record; it no longer applies.",
   "overlay-stale-base": "Merge what changed in the accepted document into the overlay, then run `openspec-arch overlay <id> --change <change> --rebase`.",

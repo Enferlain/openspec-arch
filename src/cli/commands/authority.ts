@@ -5,7 +5,7 @@ import { checkArchive } from "../../authority/archive.js";
 import { markSeen, planWithdraw, recordEditorial } from "../../authority/editorial.js";
 import { planMove } from "../../authority/mv.js";
 import { planOverlay } from "../../authority/overlay.js";
-import { applyWrites, TransactionError, type PlannedWrite } from "../../authority/transaction.js";
+import { applyWrites, SnapshotSource, TransactionError, type PlannedWrite } from "../../authority/transaction.js";
 import { detectReviewer, headCommit } from "../../freshness/review.js";
 import { listBeads, updateBeadDescription } from "../../integrations/beads/index.js";
 import { findProjectRoot, loadProject } from "../../model/project.js";
@@ -44,9 +44,9 @@ function approverName(root: string, env: NodeJS.ProcessEnv): string {
 }
 
 /** Apply writes as a transaction, reporting a failure (after which every file is as it was). */
-function apply(io: Io, name: string, root: string, writes: PlannedWrite[]): boolean {
+function apply(io: Io, name: string, root: string, writes: PlannedWrite[], expected: Map<string, string>): boolean {
   try {
-    applyWrites(root, name, writes);
+    applyWrites(root, name, writes, { expected });
     return true;
   } catch (error) {
     if (!(error instanceof TransactionError)) throw error;
@@ -142,7 +142,7 @@ export const acceptCommand: Command = {
       return ExitCode.Findings;
     }
     try {
-      applyWrites(root, "accept", second.plan.writes);
+      applyWrites(root, "accept", second.plan.writes, { expected: second.plan.expected });
     } catch (error) {
       io.stderr.write(`openspec-arch accept: ${error instanceof Error ? error.message : String(error)}\n`);
       return ExitCode.Findings;
@@ -175,13 +175,14 @@ says the overlay already includes it.`,
     }
     const root = rootOf(io, "overlay");
     if (root === undefined) return ExitCode.Usage;
-    const project = await loadProject(root, { beads: false });
+    const snapshot = new SnapshotSource(root);
+    const project = await loadProject(root, { source: snapshot, beads: false });
     const result = planOverlay(project, positionals[0]!, change, values["rebase"] === true);
     if (result.kind === "refused") {
       io.stderr.write(`openspec-arch overlay: ${result.reason}\n`);
       return ExitCode.Findings;
     }
-    if (!apply(io, "overlay", root, [result.write])) return ExitCode.Findings;
+    if (!apply(io, "overlay", root, [result.write], snapshot.expected([result.write]))) return ExitCode.Findings;
     const text = values["rebase"] === true ? `Rebased ${result.write.path} on the current accepted text.` : `Created ${result.write.path} from ${result.document}. Edit it; the maintainer accepts it with 'openspec-arch accept ${positionals[0]} --change ${change} --decision <source>'.`;
     emit(io.stdout, { data: { path: result.write.path, base: result.base ?? null }, text }, values["json"] === true);
     return ExitCode.Ok;
@@ -263,13 +264,14 @@ export const withdrawCommand: Command = {
     }
     const root = rootOf(io, "withdraw");
     if (root === undefined) return ExitCode.Usage;
-    const project = await loadProject(root, { beads: false });
+    const snapshot = new SnapshotSource(root);
+    const project = await loadProject(root, { source: snapshot, beads: false });
     const plan = planWithdraw(project, change, parsed.positionals);
     if (plan.kind === "refused") {
       io.stderr.write(`openspec-arch withdraw: ${plan.reason}\n`);
       return ExitCode.Findings;
     }
-    if (!apply(io, "withdraw", root, plan.writes)) return ExitCode.Findings;
+    if (!apply(io, "withdraw", root, plan.writes, snapshot.expected(plan.writes))) return ExitCode.Findings;
     emit(io.stdout, { data: plan, text: `Withdrew ${plan.documents.join(", ")}${plan.dropped.length === 0 ? "" : `, and ${plan.dropped.length} review entries about them`}.` }, parsed.values["json"] === true);
     return ExitCode.Ok;
   },
@@ -316,7 +318,7 @@ descriptions are rewritten only with --beads, after the files.`,
       return ExitCode.Findings;
     }
     try {
-      applyWrites(root, "mv", result.plan.writes);
+      applyWrites(root, "mv", result.plan.writes, { expected: result.plan.expected });
     } catch (error) {
       if (!(error instanceof TransactionError)) throw error;
       io.stderr.write(`openspec-arch mv: ${error.message}\n`);
@@ -359,8 +361,9 @@ identical to the accepted text are reconciled: the check removes them.`,
       io.stderr.write(`openspec-arch archive-check: ${check.refused}\n`);
       return ExitCode.Usage;
     }
-    if (check.writes.length > 0 && !apply(io, "archive-check", root, check.writes)) return ExitCode.Findings;
+    if (check.writes.length > 0 && !apply(io, "archive-check", root, check.writes, check.expected)) return ExitCode.Findings;
     const lines = [`Archive check for ${change}: ${check.passed ? "passed" : "failed"}.`];
+    if (check.carried.length > 0) lines.push("", `Reviews made in the change, kept as accepted records (${check.carried.length}):`, ...check.carried.map((c) => `  ${c}`));
     if (check.reconciled.length > 0) lines.push("", `Reconciled overlays removed (${check.reconciled.length}):`, ...check.reconciled.map((o) => `  ${o.path}`));
     if (check.pending.length > 0) {
       lines.push("", `Overlays still in the change (${check.pending.length}):`, ...check.pending.map((o) => `  ${o.path} (${o.ids.join(", ")})`));
@@ -375,7 +378,7 @@ identical to the accepted text are reconciled: the check removes them.`,
       lines.push("", `Citations that break once the change's specs are synchronized (${check.brokenBySync.length}):`, ...check.brokenBySync.map((b) => `  ${b.path}${b.line === undefined ? "" : `:${b.line}`}  ${b.message}`));
     }
     if (check.blocking.length > 0) lines.push("", `Blocking obligations (${check.blocking.length}):`, ...check.blocking.map((f) => `  ${f.type}  ${f.message}`));
-    emit(io.stdout, { data: { ...check, writes: check.writes.map((w) => w.path) }, text: lines.join("\n") }, parsed.values["json"] === true);
+    emit(io.stdout, { data: { ...check, writes: check.writes.map((w) => w.path), expected: undefined }, text: lines.join("\n") }, parsed.values["json"] === true);
     return check.passed ? ExitCode.Ok : ExitCode.Findings;
   },
 };

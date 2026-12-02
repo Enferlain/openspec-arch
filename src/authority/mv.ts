@@ -19,7 +19,7 @@ import { validateProject, type Finding } from "../validation/index.js";
 import { archBase, computeAuthority, hasGoverning } from "./index.js";
 import { setArchBase } from "./overlay.js";
 import { acceptancePath, serializeAcceptance, vouchedFingerprints } from "./records.js";
-import { PlannedSource, type PlannedWrite } from "./transaction.js";
+import { PlannedSource, SnapshotSource, type PlannedWrite } from "./transaction.js";
 
 interface Edit {
   offset: number;
@@ -37,6 +37,8 @@ export interface MovePlan {
   editorial: string[];
   /** Bead descriptions to rewrite (with `--beads`), applied after the files. */
   beads: { id: string; description: string }[];
+  /** What each written file was when planned; `applyWrites` refuses if any changed since. */
+  expected: Map<string, string>;
 }
 
 export type MoveResult = { kind: "planned"; plan: MovePlan } | { kind: "refused"; reason: string } | { kind: "invalid"; errors: Finding[] };
@@ -104,7 +106,8 @@ const declaredAnywhere = (project: Project, id: string): boolean =>
 
 /** Plan renaming `from` to `to` against the working tree of `root`. */
 export async function planMove(root: string, from: string, to: string, options: { beads?: Bead[]; by: Reviewer; now?: Date; commit?: string }): Promise<MoveResult> {
-  const project = await loadProject(root, { beads: false });
+  const snapshot = new SnapshotSource(root);
+  const project = await loadProject(root, { source: snapshot, beads: false });
   if (!isValidId(to)) return { kind: "refused", reason: `'${to}' is not a valid ID` };
   if (!project.architecture.accepted.units.has(from)) {
     return { kind: "refused", reason: `'${from}' is not declared in accepted architecture${declaredAnywhere(project, from) ? "; rename an ID proposed in a change by editing its overlay" : ""}` };
@@ -244,9 +247,9 @@ export async function planMove(root: string, from: string, to: string, options: 
 
   // 5. The result must not break anything that wasn't broken.
   const final = await loadProject(root, { source: new PlannedSource(project.source, writes), beads: false });
-  const snapshot = { kind: "working-tree" as const };
-  const errorsBefore = new Set(validateProject(project, { snapshot }).findings.filter((f) => f.severity === "error").map((f) => f.id));
-  const introduced = validateProject(final, { snapshot }).findings.filter((f) => f.severity === "error" && !errorsBefore.has(f.id));
+  const label = { kind: "working-tree" as const };
+  const errorsBefore = new Set(validateProject(project, { snapshot: label }).findings.filter((f) => f.severity === "error").map((f) => f.id));
+  const introduced = validateProject(final, { snapshot: label }).findings.filter((f) => f.severity === "error" && !errorsBefore.has(f.id));
   if (introduced.length > 0) return { kind: "invalid", errors: introduced };
 
   const beads: MovePlan["beads"] = [];
@@ -255,5 +258,5 @@ export async function planMove(root: string, from: string, to: string, options: 
     if (list.length > 0) beads.push({ id: bead.id, description: applyEdits(bead.description, list.map((c) => ({ offset: c.offset!, length: from.length + 1, text: `§${to}` }))) });
   }
   const files = [...edits].map(([path, list]) => ({ path, edits: list.length })).sort((a, b) => (a.path < b.path ? -1 : 1));
-  return { kind: "planned", plan: { old: from, new: to, writes, files, editorial: editorial.sort(), beads } };
+  return { kind: "planned", plan: { old: from, new: to, writes, files, editorial: editorial.sort(), beads, expected: snapshot.expected(writes) } };
 }

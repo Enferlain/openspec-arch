@@ -281,7 +281,10 @@ export const statusCommand: Command = {
     };
     section(
       "Unaccepted governing text",
-      unaccepted.map((u) => `${u.id}: ${u.authority.kind === "unaccepted" && u.authority.reason === "changed" ? "changed since accepted" : u.authority.kind === "unverifiable" ? "accepted under an unsupported normalizer" : "never accepted"}  ${u.doc.path}`),
+      [
+        ...unaccepted.map((u) => `${u.id}: ${u.authority.kind === "unaccepted" && u.authority.reason === "changed" ? "changed since accepted" : u.authority.kind === "unverifiable" ? "accepted under an unsupported normalizer" : "never accepted"}  ${u.doc.path}`),
+        ...authority.removed.map((r) => `${r.id}: removed without acceptance`),
+      ],
     );
     section(
       "Overlays needing a rebase",
@@ -318,7 +321,10 @@ export const statusCommand: Command = {
           triage: report.triage,
           indirect: report.indirect,
           cycles: report.cycles,
-          unaccepted: unaccepted.map((u) => ({ id: u.id, path: u.doc.path, authority: u.authority.kind, ...(u.authority.kind === "unaccepted" ? { reason: u.authority.reason } : {}) })),
+          unaccepted: [
+            ...unaccepted.map((u) => ({ id: u.id, path: u.doc.path, authority: u.authority.kind, ...(u.authority.kind === "unaccepted" ? { reason: u.authority.reason } : {}) })),
+            ...authority.removed.map((r) => ({ id: r.id, path: null, authority: "unaccepted", reason: "removed" })),
+          ],
           overlays: authority.overlays,
           editorial: editorial.map((e) => ({ id: e.id, entries: e.entries })),
         },

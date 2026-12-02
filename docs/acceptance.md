@@ -14,7 +14,7 @@ Every ID's authority is computed, never read from the document:
 
 Only governing text needs accepting (`What holds` and `requires`). Explanatory text can be edited freely; a unit without governing text has nothing to accept.
 
-Unaccepted governing text is a validation error (`unaccepted-governing`), so the pre-commit hook and CI catch a direct edit of a guarantee. There are three ways out:
+Unaccepted governing text is a validation error (`unaccepted-governing`), so the pre-commit hook and CI catch a direct edit of a guarantee. Removing a guarantee counts too, whether by deleting its `What holds` or the whole unit or document. An accepted ID that is no longer declared is an `unaccepted-removal` error until the maintainer accepts the removal with `openspec-arch accept <id> --decision <source>`, which deletes its record. There are three ways out of an unaccepted edit:
 - move the edit into a change, as an overlay, and have it accepted;
 - if the meaning didn't change, record it as [editorial](#editorial-entries);
 - have the maintainer accept it in place.
@@ -61,7 +61,9 @@ openspec-arch accept runstate.publication --change rework-swap --decision sd-scr
 Acceptance is one transaction:
 1. Every write is computed first: the promoted documents (without `arch-base`), the removed overlays, the acceptance records and the carried-over reviews.
 2. The resulting tree is validated. Any error the result would introduce aborts the acceptance, with nothing written.
-3. The writes are applied under a journal of the original contents. If a write fails, every file is restored before the error is reported. If the process is interrupted, the next `openspec-arch` command in the project restores every file and says so. One transaction runs per project at a time.
+3. The writes are applied under a journal of the original contents. If a write fails, every file is restored before the error is reported. If the process is interrupted, the next `openspec-arch` command in the project restores every file and says so.
+
+Every command that writes (transactions, and the record writes of `review`, `triage`, `editorial` and `seen`) takes the same project lock. A transaction's plan is made from one snapshot, and under the lock every file it writes is first checked to be as that snapshot saw it. A plan made before another writer's change is refused, with nothing written, rather than overwriting it.
 
 Reviews recorded in the change about the promoted IDs, whether by consumers inside the overlay or by accepted consumers reviewed in the change against the proposed text, move to `openspec/.arch/reviews/` where both fingerprints match the accepted result. The others are dropped, since they were made against other text. Accepting one change's overlay makes other changes' overlays of the same document need a rebase.
 
@@ -147,5 +149,7 @@ openspec-arch archive-check rework-swap
 
 Run it before `openspec archive`. It fails while:
 - **an overlay remains in the change.** Each must be accepted, withdrawn, or reconciled. An overlay identical to the accepted text is reconciled, and the check removes it.
-- **a citation would break once the change's specs are synchronized.** Accepted architecture, code and tests are resolved against the specs as they will be with the change's deltas applied, so citing a requirement the change removes is caught here.
+- **a citation would not resolve once the change's specs are synchronized.** Accepted architecture, code and tests are resolved against the specs as they will be with the change's deltas applied, whether or not OpenSpec has synchronized them already, so citing a requirement the change removes is caught here.
 - **an obligation listed as `blocking` in `openspec/arch.yaml` is open.**
+
+When it passes, the reviews recorded in the change that match the synchronized state (including those of a change with only spec deltas, which has nothing to accept) are kept as accepted records, so they outlive the change. The change's own records go to the archive with it.

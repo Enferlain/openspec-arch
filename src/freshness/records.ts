@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { closeSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { lockProject, LOCK_WAIT_MS } from "../model/lock.js";
 import { parse as parseYaml, stringify } from "yaml";
 import { diagnostic, type Diagnostic } from "../diagnostics.js";
 import type { FileSource } from "../integrations/git/file-source.js";
@@ -309,28 +310,14 @@ export const readState = (records: RecordSet, path: string): string => records.s
 
 export type WriteResult = "written" | "stale" | { locked: string };
 
-const LOCK_WAIT_MS = 5000;
-
 /**
- * Lock a record against other writers. Held across loading, checking and
- * writing, it makes recording one step: nothing another writer does can fall
- * between what the check read and what is written.
+ * Lock the project for a record write. Held across loading, checking and
+ * writing, it makes recording one step: nothing another writer does (another
+ * review, or a transaction such as `accept` or `mv`) can fall between what the
+ * check read and what is written. It is the same lock transactions take.
  */
-export function lockRecord(root: string, path: string, waitMs = LOCK_WAIT_MS): { release(): void } | { locked: string } {
-  const full = join(root, path);
-  mkdirSync(dirname(full), { recursive: true });
-  const lock = `${full}.lock`;
-  const deadline = Date.now() + waitMs;
-  for (;;) {
-    try {
-      closeSync(openSync(lock, "wx"));
-      return { release: () => rmSync(lock, { force: true }) };
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-      if (Date.now() > deadline) return { locked: `${path}.lock` };
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
-    }
-  }
+export function lockRecord(root: string, _path: string, waitMs = LOCK_WAIT_MS): { release(): void } | { locked: string } {
+  return lockProject(root, waitMs);
 }
 
 /**
@@ -342,6 +329,7 @@ export function lockRecord(root: string, path: string, waitMs = LOCK_WAIT_MS): {
 export function writeRecord(root: string, path: string, content: string, expectedState: string, options: { waitMs?: number; held?: boolean } = {}): WriteResult {
   const full = join(root, path);
   const lock = options.held === true ? { release: () => undefined } : lockRecord(root, path, options.waitMs);
+  mkdirSync(dirname(full), { recursive: true });
   if ("locked" in lock) return lock;
   try {
     if (fileState(root, path) !== expectedState) return "stale";

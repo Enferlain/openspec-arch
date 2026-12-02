@@ -58,6 +58,8 @@ export interface OverlayStatus {
 
 export interface AuthorityReport {
   units: Map<string, UnitAuthority>;
+  /** Acceptance records of IDs no longer declared: removals not yet accepted. */
+  removed: AcceptanceRecord[];
   overlays: OverlayStatus[];
   acceptance: AcceptanceSet;
   diagnostics: Diagnostic[];
@@ -135,10 +137,23 @@ export function computeAuthority(project: Project, acceptance: AcceptanceSet = r
       );
     }
   }
+  // An accepted ID that is no longer declared was removed, and removing a guarantee needs acceptance
+  // like changing it. Accepting the removal deletes the record.
+  const removed: AcceptanceRecord[] = [];
   for (const record of acceptance.records.values()) {
-    if (units.has(canonical(record.id)) && byId.get(canonical(record.id)) === record) continue;
-    const reason = units.has(canonical(record.id)) ? "another record covers its ID" : "its ID is not declared in accepted architecture";
-    diagnostics.push(diagnostic("orphaned-acceptance", "advisory", `the acceptance record of '${record.id}' is not used: ${reason}`, acceptancePath(record.id), { ids: [record.id] }));
+    const id = canonical(record.id);
+    if (units.has(id) && byId.get(id) === record) continue;
+    if (units.has(id)) {
+      diagnostics.push(diagnostic("orphaned-acceptance", "advisory", `the acceptance record of '${record.id}' is not used: another record covers its ID`, acceptancePath(record.id), { ids: [record.id] }));
+      continue;
+    }
+    removed.push(record);
+    diagnostics.push(
+      diagnostic("unaccepted-removal", "error", `'${record.id}' was accepted (decision '${record.accepted.decision}') but is no longer declared; its removal has not been accepted`, acceptancePath(record.id), {
+        ids: [record.id],
+        key: "authority",
+      }),
+    );
   }
 
   // Overlays: their base against the accepted document they replace.
@@ -171,5 +186,5 @@ export function computeAuthority(project: Project, acceptance: AcceptanceSet = r
     }
   }
   overlays.sort((a, b) => (a.change < b.change ? -1 : a.change > b.change ? 1 : a.path < b.path ? -1 : 1));
-  return { units, overlays, acceptance, diagnostics };
+  return { units, removed, overlays, acceptance, diagnostics };
 }

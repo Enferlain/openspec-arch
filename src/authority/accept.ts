@@ -8,6 +8,7 @@ import { readArchitecture } from "../documents/index.js";
 import { CURRENT_NORMALIZER, governingFingerprint, isSupportedNormalizer } from "../fingerprints/index.js";
 import { canonicalizer, Fingerprinter, readRecords, reviewPath, serializeReview, type DependencyReview, type ReviewRecord } from "../freshness/index.js";
 import { lineDiff } from "../freshness/review.js";
+import type { FileSource } from "../integrations/git/file-source.js";
 import { RevisionSource } from "../integrations/git/git-sources.js";
 import { loadProject, type Project } from "../model/project.js";
 import { resolveId } from "../references/index.js";
@@ -15,7 +16,7 @@ import { validateProject, type Finding } from "../validation/index.js";
 import { computeAuthority, hasGoverning, type AuthorityReport } from "./index.js";
 import { setArchBase } from "./overlay.js";
 import { acceptancePath, serializeAcceptance, type AcceptanceRecord } from "./records.js";
-import { PlannedSource, type PlannedWrite } from "./transaction.js";
+import { PlannedSource, SnapshotSource, type PlannedWrite } from "./transaction.js";
 
 export interface AcceptRequest {
   ids: string[];
@@ -57,6 +58,8 @@ export interface AcceptPlan {
   /** Removed IDs still cited, allowed because ids.yaml records their removal or rename. */
   stillCited: string[];
   writes: PlannedWrite[];
+  /** What each written file was when planned; `applyWrites` refuses if any changed since. */
+  expected: Map<string, string>;
 }
 
 export type PlanResult = { kind: "planned"; plan: AcceptPlan } | { kind: "refused"; reasons: string[] } | { kind: "invalid"; plan: AcceptPlan; errors: Finding[] };
@@ -103,7 +106,8 @@ function newRecord(id: string, fingerprint: string, request: AcceptRequest, at: 
 
 /** Plan an acceptance against the working tree of `root`. */
 export async function planAccept(root: string, request: AcceptRequest): Promise<PlanResult> {
-  const project = await loadProject(root, { beads: false });
+  const snapshot = new SnapshotSource(root);
+  const project = await loadProject(root, { source: snapshot, beads: false });
   const authority = computeAuthority(project);
   const at = (request.now ?? new Date()).toISOString().replace(/\.\d{3}Z$/, "Z");
   const result = request.change === undefined ? planInPlace(project, authority, request, at) : planPromotion(project, authority, request, request.change, at);
@@ -118,12 +122,13 @@ export async function planAccept(root: string, request: AcceptRequest): Promise<
 
   // One write per file: a later one supersedes an earlier one.
   plan.writes = [...new Map(plan.writes.map((w) => [w.path, w])).values()];
+  plan.expected = snapshot.expected(plan.writes);
 
   // Validate the tree the plan would produce: anything it breaks aborts the acceptance.
   const after = await loadProject(root, { source: new PlannedSource(project.source, plan.writes), beads: false });
-  const snapshot = { kind: "working-tree" as const };
-  const before = new Set(validateProject(project, { snapshot }).findings.filter((f) => f.severity === "error").map((f) => f.id));
-  const introduced = validateProject(after, { snapshot }).findings.filter((f) => f.severity === "error" && !before.has(f.id));
+  const label = { kind: "working-tree" as const };
+  const before = new Set(validateProject(project, { snapshot: label }).findings.filter((f) => f.severity === "error").map((f) => f.id));
+  const introduced = validateProject(after, { snapshot: label }).findings.filter((f) => f.severity === "error" && !before.has(f.id));
   // A citation of an ID whose removal ids.yaml records is reported by validate, but doesn't stop the acceptance.
   const removedIds = new Set(plan.documents.flatMap((d) => d.ids.filter((i) => i.kind === "removed").map((i) => i.id)));
   plan.stillCited = [...new Set(introduced.filter((f) => f.type === "removed-reference" && f.ids.every((id) => removedIds.has(id))).flatMap((f) => f.ids))].sort();
@@ -150,6 +155,15 @@ function planInPlace(project: Project, authority: AuthorityReport, request: Acce
     const r = resolveId(project.architecture.accepted.units, project.architecture.registry, raw);
     const id = r.kind === "declared" ? r.unit.id : r.kind === "renamed" && r.unit !== undefined ? r.id : undefined;
     const u = id === undefined ? undefined : authority.units.get(id);
+    // An accepted ID no longer declared: accepting its removal deletes its record.
+    const gone = u === undefined ? authority.removed.find((r) => r.id === raw) : undefined;
+    if (gone !== undefined) {
+      const plan = byDoc.get("") ?? { target: "(removed from openspec/architecture/)", ids: [] };
+      plan.ids.push({ id: gone.id, kind: "removed" });
+      byDoc.set("", plan);
+      writes.push({ path: acceptancePath(gone.id), content: null });
+      continue;
+    }
     if (u === undefined) {
       const proposed = [...project.architecture.overlays].filter(([, set]) => set.units.has(raw)).map(([c]) => c);
       reasons.push(proposed.length > 0 ? `'${raw}' is proposed in ${proposed.join(", ")}; accept it with --change` : `'${raw}' is not declared in accepted architecture`);
@@ -176,7 +190,7 @@ function planInPlace(project: Project, authority: AuthorityReport, request: Acce
   }
   if (reasons.length > 0) return { reasons };
   const changed = new Set([...byDoc.values()].flatMap((d) => d.ids.map((i) => i.id)));
-  return { documents: [...byDoc.values()], consumers: consumersOf(project, changed), carried: [], discarded: [], stillCited: [], writes };
+  return { documents: [...byDoc.values()], consumers: consumersOf(project, changed), carried: [], discarded: [], stillCited: [], writes, expected: new Map() };
 }
 
 function planPromotion(project: Project, authority: AuthorityReport, request: AcceptRequest, change: string, at: string): AcceptPlan | { reasons: string[] } {
@@ -249,7 +263,7 @@ function planPromotion(project: Project, authority: AuthorityReport, request: Ac
   const existing = new Set([...project.source.list("openspec/.arch").files]);
   const filtered = writes.filter((w) => w.content !== null || existing.has(w.path) || !w.path.startsWith("openspec/.arch/"));
   const touched = new Set(documents.flatMap((d) => d.ids.filter((i) => i.kind === "changed" || i.kind === "removed").map((i) => i.id)));
-  return { change, documents, consumers: consumersOf(project, touched), carried: [], discarded: [], stillCited: [], writes: filtered };
+  return { change, documents, consumers: consumersOf(project, touched), carried: [], discarded: [], stillCited: [], writes: filtered, expected: new Map() };
 }
 
 /**
@@ -260,13 +274,39 @@ function planPromotion(project: Project, authority: AuthorityReport, request: Ac
  * specs will say once the change is synchronized.
  */
 function carryReviews(project: Project, after: Project, change: string, plan: AcceptPlan): PlannedWrite[] {
-  const records = readRecords(project.source, [change]);
-  const fromChange = records.reviews.get(change) ?? new Map<string, ReviewRecord>();
-  if (fromChange.size === 0) return [];
   const concerned = new Set(plan.documents.flatMap((d) => d.ids.map((i) => i.id)));
-  const canonical = canonicalizer(after, undefined);
   const accepted = new Fingerprinter(after, after.views.get());
   const proposed = new Fingerprinter(after, after.views.get(change));
+  const result = promoteReviews(project.source, after, change, { concerned, consumers: accepted, dependencies: (dep) => (dep.startsWith("spec:") ? proposed : accepted) });
+  plan.carried.push(...result.carried);
+  plan.discarded.push(...result.discarded);
+  return result.writes;
+}
+
+export interface Promotion {
+  writes: PlannedWrite[];
+  carried: string[];
+  discarded: string[];
+}
+
+/**
+ * Move a change's review entries into accepted records where both
+ * fingerprints still match: shared by `accept` (for the promoted IDs) and
+ * the archive check (for everything, against the synchronized specs). An
+ * entry that is considered but doesn't match is dropped; one not considered
+ * stays in the change. `project` supplies the canonical names.
+ */
+export function promoteReviews(
+  source: FileSource,
+  project: Project,
+  change: string,
+  options: { concerned?: Set<string>; consumers: Fingerprinter; dependencies: (dependency: string) => Fingerprinter },
+): Promotion {
+  const records = readRecords(source, [change]);
+  const fromChange = records.reviews.get(change) ?? new Map<string, ReviewRecord>();
+  const result: Promotion = { writes: [], carried: [], discarded: [] };
+  if (fromChange.size === 0) return result;
+  const canonical = canonicalizer(project, undefined);
   // Accepted records by current consumer ID; one kept under a renamed ID moves to the current one when written.
   const acceptedRecords = new Map<string, ReviewRecord>();
   const formerPaths = new Map<string, string[]>();
@@ -277,36 +317,36 @@ function carryReviews(project: Project, after: Project, change: string, plan: Ac
     acceptedRecords.set(consumer, merged);
     if (r.consumer !== consumer) formerPaths.set(consumer, [...(formerPaths.get(consumer) ?? []), reviewPath(r.consumer)]);
   }
-  const writes: PlannedWrite[] = [];
   for (const record of [...fromChange.values()].sort((a, b) => (a.consumer < b.consumer ? -1 : 1))) {
     const remaining: ReviewRecord = { consumer: record.consumer, dependencies: new Map() };
     for (const [dep, entry] of record.dependencies) {
       const consumer = canonical.id(record.consumer);
       const dependency = canonical.dependency(dep);
-      if (!concerned.has(consumer) && !concerned.has(dependency)) {
+      if (options.concerned !== undefined && !options.concerned.has(consumer) && !options.concerned.has(dependency)) {
         remaining.dependencies.set(dep, entry);
         continue;
       }
       const label = `${consumer} → ${dependency}`;
-      if (matches(entry, accepted.consumer(consumer, entry.normalizer), (dependency.startsWith("spec:") ? proposed : accepted).dependency(dependency, entry.normalizer)?.fingerprint)) {
+      if (matches(entry, () => options.consumers.consumer(consumer, entry.normalizer), () => options.dependencies(dependency).dependency(dependency, entry.normalizer)?.fingerprint)) {
         const target = acceptedRecords.get(consumer) ?? { consumer, dependencies: new Map<string, DependencyReview>() };
         target.dependencies.set(dependency, entry);
         acceptedRecords.set(consumer, target);
-        writes.push({ path: reviewPath(consumer), content: serializeReview(target) });
-        for (const former of formerPaths.get(consumer) ?? []) writes.push({ path: former, content: null });
-        plan.carried.push(label);
+        result.writes.push({ path: reviewPath(consumer), content: serializeReview(target) });
+        for (const former of formerPaths.get(consumer) ?? []) result.writes.push({ path: former, content: null });
+        result.carried.push(label);
       } else {
-        plan.discarded.push(label);
+        result.discarded.push(label);
       }
     }
     if (remaining.dependencies.size !== record.dependencies.size) {
-      writes.push({ path: reviewPath(record.consumer, change), content: remaining.dependencies.size === 0 ? null : serializeReview(remaining) });
+      result.writes.push({ path: reviewPath(record.consumer, change), content: remaining.dependencies.size === 0 ? null : serializeReview(remaining) });
     }
   }
   // Later writes of one accepted record supersede earlier ones.
-  const last = new Map(writes.map((w) => [w.path, w]));
-  return [...last.values()];
+  result.writes = [...new Map(result.writes.map((w) => [w.path, w])).values()];
+  return result;
 }
 
-const matches = (entry: DependencyReview, consumer: string | undefined, dependency: string | undefined): boolean =>
-  isSupportedNormalizer(entry.normalizer) && consumer === entry.consumerFingerprint && dependency === entry.fingerprint;
+/** Both fingerprints match, computed only once the entry's normalizer is known to be runnable. */
+const matches = (entry: DependencyReview, consumer: () => string | undefined, dependency: () => string | undefined): boolean =>
+  isSupportedNormalizer(entry.normalizer) && consumer() === entry.consumerFingerprint && dependency() === entry.fingerprint;
