@@ -314,14 +314,16 @@ export function presentTriage(project: Project, report: FreshnessReport, princip
   const consumers = [...new Set(report.relationships.filter((r) => inView(r) && r.dependency === principle).map((r) => r.consumer))].sort();
   const current = dependencyText(project, change, principle);
   const fp = obligation?.fingerprint ?? "-";
-  const token = createHash("sha256").update([fileState(project.root, triagePath(principle, change)), fp, ...consumers].join("\n")).digest("hex").slice(0, 16);
+  const outstanding = outstandingFor(report, principle, change);
+  // The token covers what recording would write: the record file, the fingerprint, the consumers, and those carried as still owed.
+  const token = createHash("sha256").update([fileState(project.root, triagePath(principle, change)), fp, ...consumers, "outstanding", ...outstanding].join("\n")).digest("hex").slice(0, 16);
   return {
     ...(obligation === undefined ? {} : { obligation }),
     principle,
     ...(change === undefined ? {} : { change }),
     elsewhere,
     consumers,
-    outstanding: outstandingFor(report, principle, change),
+    outstanding,
     ...(current === undefined ? {} : { current }),
     token,
   };

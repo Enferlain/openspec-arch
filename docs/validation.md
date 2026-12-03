@@ -14,7 +14,7 @@
 | `spec-deltas` | Deltas that can't apply (e.g. MODIFIED under an old name, RENAMED onto an existing requirement); duplicate requirement names; slug collisions | An ADDED requirement whose synchronized version differs (`delta-out-of-sync`); a reference several changes provide differently (`ambiguous-spec-reference`) |
 | `sizes` | | Governing text over `limits.governingTokens`. Advisory: IDs with more governing consumers than `limits.fanOut` |
 | `acceptance` | Governing text in `openspec/architecture/` that isn't accepted (`unaccepted-governing`); an accepted ID removed without acceptance (`unaccepted-removal`); malformed or misplaced acceptance records | Overlays needing a rebase or recording no base; acceptances under an unsupported normalizer. Advisory: acceptance records no ID uses |
-| `freshness` | Malformed or misplaced review records | Suspect and escalated reviews, reviews under an unsupported normalizer, principles awaiting triage, dependency cycles. Advisory: deferred reviews, consumers never reviewed, review entries that match no relationship |
+| `freshness` | Malformed or misplaced review records | Suspect and escalated reviews, reviews under an unsupported normalizer, principles awaiting triage, dependency cycles. Advisory: deferred reviews, consumers never reviewed, review entries that match no relationship, triage records that no longer apply |
 
 `blocking` in `openspec/arch.yaml` lists finding types to report as errors instead, so a team can make, say, `suspect-relationship` fail the commit gate. See [freshness](freshness.md).
 

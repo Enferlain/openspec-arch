@@ -14,7 +14,7 @@ import type { Project } from "../model/project.js";
 import type { ArchitectureView } from "../model/view.js";
 import { resolveSpecRef, specView, type ResolvedRelationship } from "../references/index.js";
 import { resolveRename } from "../documents/registry.js";
-import { readRecords, reviewPath, type DependencyReview, type RecordSet, type ReviewRecord, type SliceKind, type TriageRecord } from "./records.js";
+import { readRecords, reviewPath, triagePath, type DependencyReview, type RecordSet, type ReviewRecord, type SliceKind, type TriageRecord } from "./records.js";
 
 export * from "./records.js";
 
@@ -297,6 +297,29 @@ export function computeFreshness(project: Project, records?: RecordSet): Freshne
           }),
         );
       }
+    }
+  }
+
+  // Triage records that no longer apply: the principle is gone, or no longer a principle, in their view;
+  // or, in a change, the change no longer rewords it (the accepted triage applies there instead).
+  for (const [key, byPrinciple] of recordSet.triage) {
+    const change = key === "" ? undefined : key;
+    const view = project.views.get(change);
+    const principles = principlesIn(project, view);
+    for (const t of byPrinciple.values()) {
+      const reason = !view.set.units.has(t.principle)
+        ? "it is not declared"
+        : !principles.has(t.principle)
+          ? "it is not a principle"
+          : change !== undefined && new Fingerprinter(project, view).dependency(t.principle, CURRENT_NORMALIZER)?.fingerprint === acceptedFp.dependency(t.principle, CURRENT_NORMALIZER)?.fingerprint
+            ? "the change no longer rewords it"
+            : undefined;
+      if (reason === undefined) continue;
+      diagnostics.push(
+        diagnostic("orphaned-triage", "advisory", `${change === undefined ? "" : `in change '${change}': `}the triage of '${t.principle}' no longer applies: ${reason}; remove it`, triagePath(t.principle, change), {
+          ids: [t.principle],
+        }),
+      );
     }
   }
 

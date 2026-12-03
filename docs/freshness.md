@@ -175,7 +175,7 @@ dependencies:
 
 `validate` reports:
 - **warnings:** suspect and escalated relationships, unverifiable reviews, principles awaiting triage, dependency cycles;
-- **advisories:** deferred reviews, and each consumer that was never reviewed;
+- **advisories:** deferred reviews, each consumer that was never reviewed, and review entries or triage records that no longer apply;
 - **errors:** malformed or misplaced records.
 
 Freshness findings keep their identity while the state they describe changes. A suspect relationship is the same finding whether the dependency, the consumer, or both changed, and a consumer's "never reviewed" finding stays the same as its dependencies get reviewed one by one. That's what `--since` and deduplication rely on. A change's overlay that leaves a unit's governing text alone doesn't repeat the accepted unit's findings.

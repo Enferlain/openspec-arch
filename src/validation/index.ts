@@ -119,6 +119,7 @@ const ACTIONS: Record<string, string> = {
   "malformed-record": "Fix the record file, or record the review again.",
   "misplaced-record": "Move the record to the path given.",
   "orphaned-review": "Remove the entry from the record; it no longer applies.",
+  "orphaned-triage": "Remove the triage record; it no longer applies.",
   "unaccepted-governing":
     "The maintainer accepts it at a terminal (`openspec-arch accept <id> --decision <source>`). An edit belongs in a change instead (`openspec-arch overlay <id> --change <change>`), or, if its meaning is unchanged, is recorded with `openspec-arch editorial <id> --reason <text>`.",
   "unaccepted-removal":

@@ -171,4 +171,30 @@ describe("principle triage inside a change", () => {
     expect(repo.read("openspec/changes/c1/.arch/triage/principle.yaml")).toContain("principle: principle\n");
     expect(await statuses("c1")).toEqual(["b:suspect", "c:current"]);
   });
+
+  it("a change's triage left behind after the overlay is reverted is reported as no longer applying", async () => {
+    await proposal();
+    await triage("p", ["b"], "c1");
+    repo.write({ [OVERLAY]: repo.read(OVERLAY).replace("- P1, reworded.", "- P1.") });
+    const findings = (JSON.parse((await cli(["validate", "--no-beads", "--json"])).out) as { findings: { type: string; message: string }[] }).findings;
+    expect(findings.filter((f) => f.type === "orphaned-triage").map((f) => f.message)).toEqual(["in change 'c1': the triage of 'p' no longer applies: the change no longer rewords it; remove it"]);
+  });
+
+  it("recording a triage is refused when the consumers carried as still owed changed since it was shown", async () => {
+    repo = createTestRepo(await withAcceptance(FILES));
+    await review("b");
+    await review("c");
+    repo.write({ "openspec/architecture/p.md": doc("p", "- P2.") });
+    expect((await cli(["accept", "p", "--decision", "d1"], true)).code).toBe(0);
+    await triage("p", ["b"]);
+    expect((await cli(["overlay", "p", "--change", "c1"])).code).toBe(0);
+    repo.write({ [OVERLAY]: repo.read(OVERLAY).replace("- P2.", "- P3.") });
+    const shown = JSON.parse((await cli(["triage", "p", "--change", "c1", "--json"])).out) as { token: string; outstanding: string[] };
+    expect(shown.outstanding).toEqual(["b"]);
+    // b is reviewed against the accepted text meanwhile: it no longer owes a review there, nor in the change.
+    await review("b");
+    const r = await cli(["triage", "p", "--change", "c1", "--affected", "c", "--reason", "r", "--expect", shown.token]);
+    expect(r.code).toBe(1);
+    expect(r.err).toContain("Refused: something changed since");
+  });
 });
