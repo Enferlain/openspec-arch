@@ -41,7 +41,9 @@ Rules:
 
 - To change governing text, don't edit `openspec/architecture/`: use the `openspec-arch-design` skill to
   propose an overlay in a change. Only the maintainer accepts it (`openspec-arch accept`, at a terminal).
-  **Never run `openspec-arch accept` yourself.**
+  **Never run `openspec-arch accept` yourself.** (Pure rewording that keeps the meaning is the exception:
+  edit and record it with `openspec-arch editorial`; the design skill says how.)
 - When governing text you depend on changed, use the `openspec-arch-maintain` skill: review the
   relationship with `openspec-arch review`, never clear suspicion by editing.
-- To apply tasks of an `arch` change, use the `openspec-arch-apply` skill.
+- To apply or archive an `arch` change, use the `openspec-arch-apply` skill: archiving needs
+  `openspec-arch archive-check <change>` first.

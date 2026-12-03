@@ -13,6 +13,8 @@ import { packageRoot } from "../version.js";
 import { eolOf, findBlocks, withEol } from "./blocks.js";
 
 export const MANAGED_TAG = "OPENSPEC-ARCH";
+/** What follows the tag in the managed block's BEGIN marker: its format version. */
+export const MANAGED_ARGUMENT = " v:(\\d+)";
 export const SCHEMA_DIR = "openspec/schemas/arch";
 export const SKILL_DIRS = [".agents/skills", ".claude/skills"] as const;
 export const INSTRUCTION_FILES = ["AGENTS.md", "CLAUDE.md"] as const;
@@ -55,7 +57,7 @@ export function shippedSkills(): string[] {
 export function withManagedBlock(text: string | undefined): { text: string } | { refused: string } {
   const block = managedBlock();
   if (text === undefined || text === "") return { text: `${block}\n` };
-  const scan = findBlocks(text, MANAGED_TAG);
+  const scan = findBlocks(text, MANAGED_TAG, MANAGED_ARGUMENT);
   if (scan.kind === "damaged") return { refused: `${scan.message} (line ${scan.line}); fix the markers by hand` };
   const eol = eolOf(text);
   if (scan.blocks.length > 1) return { refused: `it has ${scan.blocks.length} ${MANAGED_TAG} blocks; remove all but one` };

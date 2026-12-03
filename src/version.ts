@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 
 let cached: string | undefined;
 
@@ -13,5 +14,5 @@ export function packageVersion(): string {
 
 /** The installed package's root directory: where `schemas/` and `skills/` ship. */
 export function packageRoot(): string {
-  return new URL("..", import.meta.url).pathname;
+  return fileURLToPath(new URL("..", import.meta.url));
 }

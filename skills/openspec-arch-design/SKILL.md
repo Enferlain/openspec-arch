@@ -9,7 +9,8 @@ metadata:
   version: "1.0"
 ---
 
-Accepted architecture changes only through acceptance. You propose; the maintainer accepts.
+Accepted architecture changes meaning only through acceptance: you propose, the maintainer accepts. (Rewording
+that keeps the meaning is the one exception; see the end.)
 
 ## 1. Understand what holds now
 
@@ -32,13 +33,18 @@ openspec new change <name> --schema arch
 openspec-arch overlay <id> --change <name>
 ```
 
-copies the accepted document into `openspec/changes/<name>/architecture/` and records its base. Then:
+copies the accepted document into `openspec/changes/<name>/architecture/` and records its base. Work only
+on that copy, never on `openspec/architecture/` itself. Then:
 - Edit `What holds` only where a guarantee really changes. Explanatory text can change freely.
 - Keep IDs stable. A section ID goes in `<!-- id: … -->` on the line after its heading; cite what the text
   relies on with `§id`, or list it under `requires:` when the text doesn't cite it.
 - A new document goes directly into the change's `architecture/` directory, with `id:` in its frontmatter.
-- Omitting an ID from the overlay removes it. If it is cited anywhere, record the removal or rename in
-  `openspec/architecture/ids.yaml`, or acceptance will refuse it.
+- Omitting an ID from the overlay removes it. Update what cites it in the same change where you can (overlay
+  the citing documents). List every removed ID in `architecture.md`; if anything still cites it, the
+  maintainer records the removal or rename in `openspec/architecture/ids.yaml` when accepting. Don't add it
+  there yourself: an ID that is still declared can't be listed in `ids.yaml`, so validation would fail.
+- To rename an ID without changing what it says, use `openspec-arch mv <old> <new>` instead of an overlay: it
+  renames the declaration, every citation and the records at once, and keeps the text accepted.
 - List the overlay in the change's `architecture.md`.
 
 ```sh
@@ -62,12 +68,12 @@ If a change is abandoned, `openspec-arch withdraw --change <name> <id>` removes 
 
 ## Rewording without changing meaning
 
-If you only reworded accepted governing text (same guarantee, clearer words), record it instead of
-proposing an overlay:
+The one edit you may make in `openspec/architecture/` directly: rewording accepted governing text without
+changing the guarantee (clearer words, a bullet split in two). Make the edit, then record it:
 
 ```sh
 openspec-arch editorial <id> --reason "<what changed and why the meaning is the same>"
 ```
 
-Consumers still become suspect and get reviewed; the maintainer sees the entry. If the meaning changed
-at all, it is not editorial: use an overlay.
+Consumers still become suspect and get reviewed; the maintainer sees the entry. It works only for text that
+was accepted before; and if the meaning changed at all, it is not editorial: use an overlay.

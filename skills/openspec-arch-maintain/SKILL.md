@@ -25,7 +25,9 @@ openspec-arch review <consumer>        # its dependencies, what changed (a diff 
 ```
 
 Decide for each open relationship whether the consumer still holds against the current text, then record
-it with the command `review` printed (it carries an `--expect` token for the state you saw):
+it with the command `review` printed (it carries an `--expect` token for the state you saw). That command
+records every open relationship with one outcome; when they differ, record each separately with
+`--dependency <id>`, using the token from the latest `review`:
 
 - `--outcome unchanged`: it still holds as written.
 - `--outcome revised`: you changed the consumer to fit. Its governing text is then edited, so if it is
@@ -53,5 +55,6 @@ become suspect and are reviewed as above. In a change that rewords a principle, 
 
 - Never edit text just to make a finding go away.
 - Never run `openspec-arch accept`; acceptance is the maintainer's.
-- Instruction files enrolled in `arch.yaml` are consumers too (`openspec-arch review file:<path>`); blocks
-  generated from architecture are rebuilt with `openspec-arch generate`, not edited by hand.
+- Instruction files enrolled under `instructions:` in `openspec/arch.yaml` are consumers too
+  (`openspec-arch review file:<path>`); a file that isn't enrolled has nothing to review. Blocks generated
+  from architecture are rebuilt with `openspec-arch generate`, not edited by hand.

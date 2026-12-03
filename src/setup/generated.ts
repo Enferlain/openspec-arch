@@ -16,6 +16,8 @@ import type { PlannedWrite } from "../authority/transaction.js";
 import { eolOf, findBlocks, withEol } from "./blocks.js";
 
 export const GENERATED_TAG = "OPENSPEC-ARCH GENERATED";
+/** What follows the tag in a generated block's BEGIN marker: the IDs. */
+export const GENERATED_ARGUMENT = ":\\s*(.*?)";
 
 /** The content a block naming these IDs should hold, or the IDs that don't resolve. */
 export function renderGenerated(project: Project, argument: string): { body: string } | { unresolved: string[] } {
@@ -49,7 +51,7 @@ export interface GeneratedCheck {
 export function checkGenerated(project: Project): GeneratedCheck {
   const result: GeneratedCheck = { diagnostics: [], writes: [], rewritten: [] };
   for (const [path, text] of [...project.code.instructionTexts].sort(([a], [b]) => (a < b ? -1 : 1))) {
-    const scan = findBlocks(text, GENERATED_TAG);
+    const scan = findBlocks(text, GENERATED_TAG, GENERATED_ARGUMENT);
     if (scan.kind === "damaged") {
       result.diagnostics.push(diagnostic("generated-block-malformed", "error", `${scan.message}; fix the markers`, path, { line: scan.line }));
       continue;

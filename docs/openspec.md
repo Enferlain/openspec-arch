@@ -41,9 +41,9 @@ The overlays themselves, whole documents under the change's `architecture/` dire
 ## The workflow
 
 1. **Propose.** `openspec new change <c> --schema arch`, then write the proposal. For each piece of architecture that changes, `openspec-arch overlay <id> --change <c>` starts an overlay from the accepted document (see [acceptance](acceptance.md)).
-2. **Accept.** The maintainer reviews the overlays and accepts them at a terminal: `openspec-arch accept <id> --change <c> --decision <source>`. Agents never do.
-3. **Apply.** The `openspec-arch-apply` skill works task by task, loading each task's context instead of every file, and fetching anything listed as omitted first.
-4. **Archive.** `openspec-arch archive-check <c>` must pass, then `openspec archive <c>` as usual. It fails while overlays remain, while surviving architecture cites a requirement the change's deltas remove, or while a blocking obligation is open.
+2. **Apply.** The `openspec-arch-apply` skill works task by task, loading each task's context instead of every file, and fetching anything listed as omitted first. Tasks can be applied while the overlays are still proposals.
+3. **Accept.** The maintainer reviews the overlays and accepts them at a terminal, at any point before archiving: `openspec-arch accept <id> --change <c> --decision <source>`. Agents never do. A removed ID that something still cites needs a `removed` or `renamed` entry in `openspec/architecture/ids.yaml`, added by the maintainer just before accepting.
+4. **Archive.** `openspec-arch archive-check <c>` must pass, then `openspec archive <c>` as usual. It fails while overlays remain, while surviving architecture cites a requirement the change's deltas remove, or while a blocking obligation is open. OpenSpec's own archive workflow doesn't know about it, so the skills and the managed block say to run it.
 
 ### The archive check and OpenSpec's lifecycle
 

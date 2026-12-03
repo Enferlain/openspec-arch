@@ -8,7 +8,8 @@ import { execFile } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { INSTRUCTION_FILES, MANAGED_TAG, SCHEMA_DIR, shippedSkills } from "../../setup/init.js";
+import { findBlocks } from "../../setup/blocks.js";
+import { INSTRUCTION_FILES, MANAGED_ARGUMENT, MANAGED_TAG, SCHEMA_DIR, shippedSkills } from "../../setup/init.js";
 
 const run = promisify(execFile);
 
@@ -16,7 +17,7 @@ export type OpenSpecVersion = { kind: "ok"; version: string } | { kind: "unavail
 
 export async function detectOpenSpec(options: { cwd: string; env?: NodeJS.ProcessEnv; bin?: string }): Promise<OpenSpecVersion> {
   try {
-    const { stdout } = await run(options.bin ?? "openspec", ["--version"], { cwd: options.cwd, env: options.env ?? process.env, timeout: 10_000 });
+    const { stdout } = await run(options.bin ?? "openspec", ["--version"], { cwd: options.cwd, env: options.env ?? process.env, timeout: 5_000 });
     const version = /\d+\.\d+\.\d+(?:[-+][\w.-]+)?/.exec(stdout)?.[0];
     return version === undefined ? { kind: "unavailable", reason: `unrecognized version output '${stdout.trim()}'` } : { kind: "ok", version };
   } catch (error) {
@@ -49,7 +50,8 @@ export async function integrations(root: string, options: { env?: NodeJS.Process
   const installed = skills.filter((s) => existsSync(join(root, ".agents/skills", s, "SKILL.md")));
   const managedBlock = INSTRUCTION_FILES.filter((f) => {
     try {
-      return readFileSync(join(root, f), "utf8").includes(`<!-- BEGIN ${MANAGED_TAG} `);
+      const scan = findBlocks(readFileSync(join(root, f), "utf8"), MANAGED_TAG, MANAGED_ARGUMENT);
+      return scan.kind === "ok" && scan.blocks.length > 0;
     } catch {
       return false;
     }

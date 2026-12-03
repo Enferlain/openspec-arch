@@ -55,7 +55,7 @@ openspec-arch accept runstate.publication --change rework-swap --decision sd-scr
 
 - **Whole documents.** Naming a section ID selects the overlay document containing it. The whole document is promoted.
 - **What changes.** The confirmation lists every ID the document adds, changes or removes, with the governing diff, the decision, and the consumers that will need review. Nothing happens without an explicit `y`.
-- **Removed IDs.** An ID the document removes that is still cited fails the acceptance, unless `ids.yaml` records it as renamed or removed. (Citations of a removed ID are still reported by `validate`.)
+- **Removed IDs.** An ID the document removes that is still cited fails the acceptance, unless `ids.yaml` records it as renamed or removed. The maintainer adds that entry just before accepting: while the ID is still declared, `validate` reports the entry as an error, and acceptance removes the declaration. (Citations of a removed ID are still reported by `validate`.)
 - **Without `--change`,** `accept` accepts governing text already in `openspec/architecture/`, such as a direct edit, in place.
 
 Acceptance is one transaction:

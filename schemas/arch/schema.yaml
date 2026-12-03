@@ -45,17 +45,23 @@ artifacts:
     description: Index of the architecture this change proposes to add, revise or remove
     template: architecture.md
     instruction: |
-      Proposed architecture is written as overlays: whole documents under `architecture/`, at the same
-      relative path as the accepted document in `openspec/architecture/` they replace. Start each one with
+      Proposed architecture is written as overlays: whole documents in this change's own
+      `openspec/changes/<this change>/architecture/` directory, at the same relative path as the accepted
+      document in `openspec/architecture/` they replace. Never edit `openspec/architecture/` itself: that is
+      accepted architecture, and a direct edit of its governing text fails validation. Start each overlay with
 
           openspec-arch overlay <id> --change <this change>
 
-      which copies the accepted document and records its base. Edit the copy: change `What holds` only
-      where a guarantee really changes, keep IDs stable, and cite what the text relies on with `§id`.
-      A new document goes directly into `architecture/` with its own `id:` in frontmatter.
+      which copies the accepted document into the change and records its base. Edit the copy: change
+      `What holds` only where a guarantee really changes, keep IDs stable, and cite what the text relies on
+      with `§id`. A new document goes directly into the change's `architecture/` directory, with its own
+      `id:` in frontmatter (a directory's `index.md` is the parent of the other documents in it). Check the
+      result with `openspec-arch validate` and `openspec-arch context <id> --change <this change>`.
 
       In architecture.md, list each overlay document with the IDs it adds, changes or removes, and why,
-      citing each ID. If the change proposes no architecture, say so in one line.
+      citing each ID. List removed IDs explicitly: if anything still cites one, the maintainer records its
+      removal or rename in `openspec/architecture/ids.yaml` when accepting (an ID still declared can't be
+      listed there before then). If the change proposes no architecture, say so in one line.
 
       The overlay files are deliberately not part of this artifact, so apply does not tell agents to read
       them all. Agents get the governing text they need with `openspec-arch context --change <change>`.
