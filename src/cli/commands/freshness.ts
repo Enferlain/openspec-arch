@@ -1,5 +1,6 @@
 import { parseArgs } from "node:util";
 import { computeAuthority } from "../../authority/index.js";
+import { integrations, renderIntegrations } from "../../integrations/openspec/cli.js";
 import { unseenEditorial } from "../../authority/editorial.js";
 import { computeFreshness, lockRecord, OUTCOMES, reviewPath, triagePath, type Outcome } from "../../freshness/index.js";
 import { detectReviewer, noObligation, presentReview, presentTriage, recordReview, recordTriage, type RecordResult } from "../../freshness/review.js";
@@ -288,6 +289,7 @@ export const statusCommand: Command = {
     if (project === undefined) return ExitCode.Usage;
     const report = computeFreshness(project);
     const authority = computeAuthority(project);
+    const setup = await integrations(project.root, { env: io.env });
     const unaccepted = [...authority.units.values()].filter((u) => u.authority.kind === "unaccepted" || u.authority.kind === "unverifiable");
     const rebase = authority.overlays.filter((o) => o.base === "stale" || o.base === "missing");
     const editorial = unseenEditorial(authority);
@@ -349,8 +351,9 @@ export const statusCommand: Command = {
           ],
           overlays: authority.overlays,
           editorial: editorial.map((e) => ({ id: e.id, entries: e.entries })),
+          integrations: setup,
         },
-        text: lines.join("\n"),
+        text: [...lines, "", ...renderIntegrations(setup)].join("\n"),
       },
       json,
     );

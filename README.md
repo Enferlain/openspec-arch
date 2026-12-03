@@ -10,7 +10,7 @@ OpenSpec keeps the change lifecycle and the specs. Beads keeps the work.
 
 ## Status
 
-Under construction: task groups 1–8 of 13 are implemented (41 of 69 tasks),
+Under construction: task groups 1–9 of 13 are implemented (48 of 69 tasks),
 tracked in the OpenSpec change
 [`build-openspec-arch`](openspec/changes/build-openspec-arch/). It isn't
 published yet.
@@ -34,11 +34,13 @@ Working now:
 | `openspec-arch withdraw --change <c> <id>` | Withdraws an overlay from a change |
 | `openspec-arch mv <old> <new>` | Renames an ID: declaration, `ids.yaml`, citations and records |
 | `openspec-arch archive-check <c>` | Checks a change can be archived: no overlays left, no citation broken by its spec sync, no blocking obligation |
+| `openspec-arch init` | Installs the `arch` schema, the agent skills and the managed block in `AGENTS.md`/`CLAUDE.md` |
+| `openspec-arch generate` | Rebuilds architecture blocks generated into instruction files |
 | `openspec-arch git-hooks install` | Adds a pre-commit block that validates the staged snapshot |
 
-Not yet: OpenSpec setup (`init`) and lifecycle integration, agent skills,
-harness adapters (the hooks that call `context` on reads and searches),
-maintenance providers and migration.
+Not yet: harness adapters (the hooks that call `context` on reads and
+searches), maintenance providers and migration. OpenSpec has no lifecycle
+actions yet, so the archive check runs from the skills.
 
 ## Documentation
 
@@ -48,6 +50,7 @@ maintenance providers and migration.
 - [Freshness](docs/freshness.md): review records, suspicion, triage, `impact --diff`
 - [Acceptance](docs/acceptance.md): authority, overlays, `accept`, editorial entries, `mv`, the archive check
 - [Context](docs/context.md): `prime`, `index`, `search`, `context`, budgets, sessions
+- [OpenSpec integration](docs/openspec.md): setup, the `arch` schema, the workflow, agent guidance, generated blocks
 
 The design is in the [proposal](docs/proposal/openspec-arch-proposal.md) and
 the change's [design](openspec/changes/build-openspec-arch/design.md) and

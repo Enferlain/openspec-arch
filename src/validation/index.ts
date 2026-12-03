@@ -3,6 +3,7 @@
  * (spec: architecture-validation).
  */
 import { computeAuthority } from "../authority/index.js";
+import { checkGenerated } from "../setup/generated.js";
 import { createHash } from "node:crypto";
 import { diagnostic, type Diagnostic, type Severity } from "../diagnostics.js";
 import { linesOf, unitsOf } from "../documents/parse.js";
@@ -65,7 +66,7 @@ export interface ValidationReport {
   coverage: Coverage;
 }
 
-export const CHECKS = ["config", "identities", "governing-structure", "registry", "references", "spec-deltas", "sizes", "freshness", "acceptance"] as const;
+export const CHECKS = ["config", "identities", "governing-structure", "registry", "references", "spec-deltas", "sizes", "freshness", "acceptance", "generated-blocks"] as const;
 
 /** What to do about each kind of finding. */
 const ACTIONS: Record<string, string> = {
@@ -119,6 +120,9 @@ const ACTIONS: Record<string, string> = {
   "malformed-record": "Fix the record file, or record the review again.",
   "misplaced-record": "Move the record to the path given.",
   "orphaned-review": "Remove the entry from the record; it no longer applies.",
+  "generated-block-outdated": "Run `openspec-arch generate` to rebuild it; edit the architecture, not the block.",
+  "generated-block-unresolved": "Name declared IDs in the block's BEGIN marker.",
+  "generated-block-malformed": "Give each BEGIN OPENSPEC-ARCH GENERATED marker its END marker.",
   "orphaned-triage": "Remove the triage record; it no longer applies.",
   "unaccepted-governing":
     "The maintainer accepts it at a terminal (`openspec-arch accept <id> --decision <source>`). An edit belongs in a change instead (`openspec-arch overlay <id> --change <change>`), or, if its meaning is unchanged, is recorded with `openspec-arch editorial <id> --reason <text>`.",
@@ -362,7 +366,7 @@ export function validateProject(project: Project, options: ValidateOptions): Val
   for (const id of project.config.principles) {
     if (!project.views.get().set.units.has(id)) configChecks.push(diagnostic("unknown-config-key", "warning", `'principles' lists '${id}', which is not a declared ID; it has no effect`, "openspec/arch.yaml"));
   }
-  const all = [...project.diagnostics, ...configChecks, ...sizeDiagnostics(project), ...freshnessDiagnostics(project), ...computeAuthority(project).diagnostics].map((d) => (blocking.has(d.code) ? { ...d, severity: "error" as const } : d));
+  const all = [...project.diagnostics, ...configChecks, ...sizeDiagnostics(project), ...freshnessDiagnostics(project), ...computeAuthority(project).diagnostics, ...checkGenerated(project).diagnostics].map((d) => (blocking.has(d.code) ? { ...d, severity: "error" as const } : d));
   let findings = toFindings(all, revision);
   if (options.scope !== undefined) {
     const { scope } = options.scope;

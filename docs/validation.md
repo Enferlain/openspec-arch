@@ -14,6 +14,7 @@
 | `spec-deltas` | Deltas that can't apply (e.g. MODIFIED under an old name, RENAMED onto an existing requirement); duplicate requirement names; slug collisions | An ADDED requirement whose synchronized version differs (`delta-out-of-sync`); a reference several changes provide differently (`ambiguous-spec-reference`) |
 | `sizes` | | Governing text over `limits.governingTokens`. Advisory: IDs with more governing consumers than `limits.fanOut` |
 | `acceptance` | Governing text in `openspec/architecture/` that isn't accepted (`unaccepted-governing`); an accepted ID removed without acceptance (`unaccepted-removal`); malformed or misplaced acceptance records | Overlays needing a rebase or recording no base; acceptances under an unsupported normalizer. Advisory: acceptance records no ID uses |
+| `generated-blocks` | A generated block naming IDs that don't resolve, or with damaged markers | A generated block whose content differs from the current architecture (see [OpenSpec integration](openspec.md#generated-instruction-blocks)) |
 | `freshness` | Malformed or misplaced review records | Suspect and escalated reviews, reviews under an unsupported normalizer, principles awaiting triage, dependency cycles. Advisory: deferred reviews, consumers never reviewed, review entries that match no relationship, triage records that no longer apply |
 
 `blocking` in `openspec/arch.yaml` lists finding types to report as errors instead, so a team can make, say, `suspect-relationship` fail the commit gate. See [freshness](freshness.md).
@@ -83,7 +84,7 @@ error    unresolved-reference  openspec/architecture/runstate.md:12
 
 2 errors, 0 warnings, 0 advisories.
 Checked: 1 accepted and 0 proposed architecture documents, 2 IDs, 1 citation, 0 source/test files, 0 spec capabilities, beads not checked (bead reading disabled).
-Checks: config, identities, governing-structure, registry, references, spec-deltas, sizes, freshness, acceptance.
+Checks: config, identities, governing-structure, registry, references, spec-deltas, sizes, freshness, acceptance, generated-blocks.
 ```
 
 and `--json` gives:
@@ -92,7 +93,7 @@ and `--json` gives:
 {
   "version": 1,
   "snapshot": { "kind": "working-tree" },
-  "checks": ["config", "identities", "governing-structure", "registry", "references", "spec-deltas", "sizes", "freshness", "acceptance"],
+  "checks": ["config", "identities", "governing-structure", "registry", "references", "spec-deltas", "sizes", "freshness", "acceptance", "generated-blocks"],
   "scope": { "kind": "all" },
   "findings": [
     {

@@ -1,0 +1,103 @@
+name: arch
+version: 1
+description: OpenSpec workflow with persistent architecture - proposal → specs → architecture → design → tasks (openspec-arch)
+artifacts:
+  - id: proposal
+    generates: proposal.md
+    description: Why the change is needed, what it changes, and which capabilities and architecture it touches
+    template: proposal.md
+    instruction: |
+      Write the proposal: why this change is needed, and what it changes.
+
+      Sections:
+      - **Why**: the problem or opportunity, in one or two sentences.
+      - **What Changes**: the concrete changes, as a list. Mark breaking changes with **BREAKING**.
+      - **Capabilities**: the spec capabilities this change adds or modifies. Each needs a spec file
+        under `specs/<capability-path>/spec.md`. Check what exists first with `openspec list --specs`,
+        and reuse an existing capability's exact path rather than inventing a near-duplicate.
+      - **Architecture**: the accepted architecture the change relies on or revises, cited by ID
+        (`§runstate.publication`). Find IDs with `openspec-arch search <words>` and
+        `openspec-arch index`, and read what they guarantee with `openspec-arch context <id>`.
+      - **Impact**: affected code, APIs, dependencies or systems.
+
+      Keep it short; how the change works belongs in design.md.
+    requires: []
+
+  - id: specs
+    generates: "specs/**/*.md"
+    description: Requirement deltas for the capabilities the proposal names
+    template: spec.md
+    instruction: |
+      Write one spec file per capability named in the proposal, at `specs/<capability-path>/spec.md`,
+      using OpenSpec's delta sections (`## ADDED Requirements`, `## MODIFIED Requirements`,
+      `## REMOVED Requirements`, `## RENAMED Requirements`). Each requirement uses SHALL or MUST and has
+      at least one `#### Scenario:` with WHEN/THEN.
+
+      Specs describe observable behavior, not implementation. A MODIFIED requirement repeats the whole
+      requirement as it will read. Architecture citing a requirement uses
+      `§spec:<capability>/<requirement-slug>`; renaming or removing a cited requirement breaks those
+      citations, which `openspec-arch validate` and `openspec-arch archive-check` report.
+    requires:
+      - proposal
+
+  - id: architecture
+    generates: architecture.md
+    description: Index of the architecture this change proposes to add, revise or remove
+    template: architecture.md
+    instruction: |
+      Proposed architecture is written as overlays: whole documents under `architecture/`, at the same
+      relative path as the accepted document in `openspec/architecture/` they replace. Start each one with
+
+          openspec-arch overlay <id> --change <this change>
+
+      which copies the accepted document and records its base. Edit the copy: change `What holds` only
+      where a guarantee really changes, keep IDs stable, and cite what the text relies on with `§id`.
+      A new document goes directly into `architecture/` with its own `id:` in frontmatter.
+
+      In architecture.md, list each overlay document with the IDs it adds, changes or removes, and why,
+      citing each ID. If the change proposes no architecture, say so in one line.
+
+      The overlay files are deliberately not part of this artifact, so apply does not tell agents to read
+      them all. Agents get the governing text they need with `openspec-arch context --change <change>`.
+      Overlays become accepted architecture only when the maintainer runs `openspec-arch accept`;
+      never run it yourself.
+    requires:
+      - proposal
+
+  - id: design
+    generates: design.md
+    description: How the change works, and the decisions it rests on
+    template: design.md
+    instruction: |
+      Write the design: context, goals and non-goals, the decisions with the alternatives considered,
+      and risks. Cite the architecture each decision relies on by ID (`§id`) instead of restating it, so
+      the reader can fetch it with `openspec-arch context`. Write design.md only when the change needs
+      decisions recorded; a short note is enough for a small change.
+    requires:
+      - proposal
+      - architecture
+
+  - id: tasks
+    generates: tasks.md
+    description: The implementation checklist
+    template: tasks.md
+    instruction: |
+      Break the work into numbered groups of checkbox tasks (`- [ ] 1.1 …`). Each task cites the
+      architecture IDs and spec requirements it implements or must respect (`§id`,
+      `§spec:<capability>/<slug>`), so that the architecture-aware apply loads exactly that context for
+      it. Include verification in each task.
+    requires:
+      - specs
+      - design
+
+apply:
+  requires:
+    - tasks
+  tracks: tasks.md
+  instruction: |
+    Use the openspec-arch-apply skill. For each task, get the context it needs instead of reading every
+    file: `openspec-arch context <cited IDs> --change <this change>` (or `--bead <id>` when working from a
+    bead). If the output lists anything under "Omitted (mandatory)", fetch it with the command shown
+    before working. Proposed architecture is in this change's overlays; it is not accepted until the
+    maintainer runs `openspec-arch accept`, which you never run. Before archiving, run
+    `openspec-arch archive-check <this change>` and resolve what it reports.

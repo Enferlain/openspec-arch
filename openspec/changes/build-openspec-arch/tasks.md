@@ -67,13 +67,13 @@
 
 ## 9. OpenSpec integration and agent guidance
 
-- [ ] 9.1 Create the `arch` schema in `schemas/arch/` and `init` installing it; verify on a fixture that `openspec instructions apply --json` for an `arch` change with many overlays does not list them
-- [ ] 9.2 Write the skills (entry/navigation, design/revision, maintenance/review, architecture-aware apply) and `init` installing them into `.agents/skills/`; verify installation leaves OpenSpec skill folders byte-identical and `openspec update` afterwards overwrites nothing of ours
-- [ ] 9.3 Implement the managed block in `AGENTS.md`/`CLAUDE.md`; verify the existing-Beads-block scenario
-- [ ] 9.4 Implement generated instruction blocks and `generate`, with validation of out-of-date blocks; verify the principle-changed scenario
-- [ ] 9.5 Implement OpenSpec version detection, lifecycle-integration detection and `status` reporting, and wire the archive check into the archive skill instructions and lifecycle config when supported; verify the version-reported and no-lifecycle scenarios
-- [ ] 9.6 Verify on a fixture that a stock `spec-driven` change is created, validated and archived identically with and without openspec-arch installed
-- [ ] 9.7 Document setup and the OpenSpec workflow in `docs/openspec.md`; verify the documented `init` steps on a fresh fixture
+- [x] 9.1 Create the `arch` schema in `schemas/arch/` and `init` installing it; verify on a fixture that `openspec instructions apply --json` for an `arch` change with many overlays does not list them
+- [x] 9.2 Write the skills (entry/navigation, design/revision, maintenance/review, architecture-aware apply) and `init` installing them into `.agents/skills/`; verify installation leaves OpenSpec skill folders byte-identical and `openspec update` afterwards overwrites nothing of ours
+- [x] 9.3 Implement the managed block in `AGENTS.md`/`CLAUDE.md`; verify the existing-Beads-block scenario
+- [x] 9.4 Implement generated instruction blocks and `generate`, with validation of out-of-date blocks; verify the principle-changed scenario
+- [x] 9.5 Implement OpenSpec version detection, lifecycle-integration detection and `status` reporting, and wire the archive check into the archive skill instructions and lifecycle config when supported; verify the version-reported and no-lifecycle scenarios
+- [x] 9.6 Verify on a fixture that a stock `spec-driven` change is created, validated and archived identically with and without openspec-arch installed
+- [x] 9.7 Document setup and the OpenSpec workflow in `docs/openspec.md`; verify the documented `init` steps on a fresh fixture
 
 ## 10. Claude Code adapter
 

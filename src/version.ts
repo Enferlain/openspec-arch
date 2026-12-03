@@ -10,3 +10,8 @@ export function packageVersion(): string {
   }
   return cached;
 }
+
+/** The installed package's root directory: where `schemas/` and `skills/` ship. */
+export function packageRoot(): string {
+  return new URL("..", import.meta.url).pathname;
+}
