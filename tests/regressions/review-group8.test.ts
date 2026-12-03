@@ -107,4 +107,31 @@ describe("group 8 review: commands", () => {
     repo = createTestRepo(await withAcceptance({ ...BASE, "..notes.md": "x\n" }));
     expect((await cli(["context", "--file", "..notes.md", "--lines", "1:1"])).code).toBe(0);
   });
+
+  it("5. ledger updates are serialized: no write lands between another's read and write, and a held lock refuses use", async () => {
+    repo = createTestRepo(await withAcceptance(BASE));
+    await overlayPublication();
+    const { readLedger, updateLedger, sessionsDir } = await import("../../src/context/session.js");
+    // A writer trying to update while another holds the ledger is refused, not interleaved.
+    let inner: unknown = "not tried";
+    updateLedger(repo.root, "s9", (ledger) => {
+      inner = updateLedger(repo.root, "s9", (l) => ({ ...l, change: "c1" }));
+      return { ...ledger, shown: { a: "sha256:x" } };
+    });
+    expect(inner).toBeUndefined();
+    expect(readLedger(repo.root, "s9")).toEqual({ version: 1, session: "s9", shown: { a: "sha256:x" } });
+    // `use` while the ledger is held reports it and changes nothing.
+    const { utimesSync } = await import("node:fs");
+    const lock = join(sessionsDir(repo.root), "s9.json.lock");
+    writeFileSync(lock, "");
+    const busy = await cli(["use", "c1", "--session", "s9"]);
+    expect(busy.code).toBe(1);
+    expect(busy.err).toContain("ledger is busy; nothing was changed");
+    expect(readLedger(repo.root, "s9").change).toBeUndefined();
+    // A lock left behind by a process that died is taken over.
+    const old = new Date(Date.now() - 60_000);
+    utimesSync(lock, old, old);
+    expect((await cli(["use", "c1", "--session", "s9"])).out).toBe("Active change: c1\n");
+    expect(readLedger(repo.root, "s9")).toEqual({ version: 1, session: "s9", change: "c1", shown: { a: "sha256:x" } });
+  });
 });

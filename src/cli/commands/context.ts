@@ -3,7 +3,7 @@ import { isAbsolute, relative, resolve } from "node:path";
 import { parseArgs, type ParseArgsConfig } from "node:util";
 import { assembleContext, renderContext, type ContextRequest, type Level } from "../../context/index.js";
 import { indexOf, prime, renderIndex, renderSearch, searchArchitecture } from "../../context/navigation.js";
-import { compactSession, readLedger, validSession, writeLedger } from "../../context/session.js";
+import { compactSession, readLedger, updateLedger, validSession } from "../../context/session.js";
 import { findProjectRoot, loadProject, type Project } from "../../model/project.js";
 import { ExitCode } from "../exit-codes.js";
 import { emit } from "../output.js";
@@ -190,10 +190,11 @@ export const contextCommand: Command = {
       return ExitCode.Ok;
     }
     if (hook && session !== undefined) {
-      // Merge into the ledger as it is now, so a concurrent call's entries (or a `use`) aren't lost.
-      const current = readLedger(project.root, session);
-      for (const it of result.items) if (it.fingerprint !== undefined && it.role !== "full") current.shown[it.id] = it.fingerprint;
-      writeLedger(project.root, current);
+      // Under the session's lock, so a concurrent call's entries (or a `use`) aren't lost.
+      updateLedger(project.root, session, (current) => {
+        for (const it of result.items) if (it.fingerprint !== undefined && it.role !== "full") current.shown[it.id] = it.fingerprint;
+        return current;
+      });
     }
     if (values["json"] === true) io.stdout.write(`${JSON.stringify({ version: 1, ...result }, null, 2)}\n`);
     else io.stdout.write(renderContext(result));
@@ -315,12 +316,18 @@ export const useCommand: Command = {
         io.stderr.write(`openspec-arch use: '${change}' is not an active change\n`);
         return ExitCode.Usage;
       }
-      ledger.change = change;
-    } else {
-      delete ledger.change;
     }
-    writeLedger(root, ledger);
-    emit(io.stdout, { data: { session, change: ledger.change ?? null }, text: ledger.change === undefined ? "Cleared the active change." : `Active change: ${ledger.change}` }, parsed.values["json"] === true);
+    const updated = updateLedger(root, session, (current) => {
+      const next = { ...current };
+      if (change !== undefined) next.change = change;
+      else delete next.change;
+      return next;
+    });
+    if (updated === undefined) {
+      io.stderr.write(`openspec-arch use: session ${session}'s ledger is busy; nothing was changed, try again\n`);
+      return ExitCode.Findings;
+    }
+    emit(io.stdout, { data: { session, change: updated.change ?? null }, text: updated.change === undefined ? "Cleared the active change." : `Active change: ${updated.change}` }, parsed.values["json"] === true);
     return ExitCode.Ok;
   },
 };
@@ -343,7 +350,10 @@ export const sessionCommand: Command = {
       return ExitCode.Usage;
     }
     if (parsed.values["compacted"] === true) {
-      compactSession(root, session);
+      if (!compactSession(root, session)) {
+        io.stderr.write(`openspec-arch session: session ${session}'s ledger is busy; nothing was changed, try again\n`);
+        return ExitCode.Findings;
+      }
       emit(io.stdout, { data: { session, compacted: true }, text: `Session ${session}: governing text will be shown again.` }, parsed.values["json"] === true);
       return ExitCode.Ok;
     }

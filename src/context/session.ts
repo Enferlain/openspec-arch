@@ -5,7 +5,7 @@
  * directory, outside tracked files, and ledgers untouched for 7 days are
  * pruned whenever one is written.
  */
-import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -52,8 +52,8 @@ export function writeLedger(root: string, ledger: Ledger, now = Date.now()): voi
   writeFileSync(temp, JSON.stringify(ledger));
   renameSync(temp, path);
   for (const name of readdirSync(dir)) {
-    // Ledgers, and temporary files a crash left behind.
-    if (!name.endsWith(".json") && !name.endsWith(".tmp")) continue;
+    // Ledgers, and temporary and lock files a crash left behind.
+    if (!name.endsWith(".json") && !name.endsWith(".tmp") && !name.endsWith(".lock")) continue;
     try {
       if (now - statSync(join(dir, name)).mtimeMs > MAX_AGE_MS) rmSync(join(dir, name), { force: true });
     } catch {
@@ -62,8 +62,48 @@ export function writeLedger(root: string, ledger: Ledger, now = Date.now()): voi
   }
 }
 
+const LOCK_WAIT_MS = 2000;
+/** A lock older than this was left by a process that died holding it. */
+const LOCK_STALE_MS = 10_000;
+
+/**
+ * Change a session's ledger under its lock: read, change, write as one step,
+ * so concurrent hook calls and `use` never overwrite each other's updates.
+ * If the lock can't be had in time, the update is skipped: the ledger only
+ * saves repeating text, and losing an entry means showing it again.
+ */
+export function updateLedger(root: string, session: string, change: (ledger: Ledger) => Ledger): Ledger | undefined {
+  mkdirSync(sessionsDir(root), { recursive: true });
+  const lock = `${ledgerPath(root, session)}.lock`;
+  const deadline = Date.now() + LOCK_WAIT_MS;
+  for (;;) {
+    try {
+      closeSync(openSync(lock, "wx"));
+      break;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+      try {
+        if (Date.now() - statSync(lock).mtimeMs > LOCK_STALE_MS) {
+          rmSync(lock, { force: true });
+          continue;
+        }
+      } catch {
+        continue;
+      }
+      if (Date.now() >= deadline) return undefined;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
+    }
+  }
+  try {
+    const next = change(readLedger(root, session));
+    writeLedger(root, next);
+    return next;
+  } finally {
+    rmSync(lock, { force: true });
+  }
+}
+
 /** Forget what the session was shown (after compaction); its selected change stays. */
-export function compactSession(root: string, session: string): void {
-  const ledger = readLedger(root, session);
-  writeLedger(root, { ...ledger, shown: {} });
+export function compactSession(root: string, session: string): boolean {
+  return updateLedger(root, session, (ledger) => ({ ...ledger, shown: {} })) !== undefined;
 }

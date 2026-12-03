@@ -102,7 +102,7 @@ which lists every ID hit, gives the governing text of the first ones that fit, a
 
 ### Sessions
 
-With `--session <id>` (or `OPENSPEC_ARCH_SESSION`), reads and searches leave out governing text the session was already shown at the same fingerprint, and say so; changed text is shown again. The ledger lives in the Git directory, outside tracked files, and ledgers unused for 7 days are removed. After the agent's context is compacted, it has forgotten what it saw:
+With `--session <id>` (or `OPENSPEC_ARCH_SESSION`), reads and searches leave out governing text the session was already shown at the same fingerprint, and say so; changed text is shown again. The ledger lives in the Git directory, outside tracked files, and ledgers unused for 7 days are removed. Updates to one session's ledger are serialized, so concurrent hook calls and `use` never overwrite each other. After the agent's context is compacted, it has forgotten what it saw:
 
 ```sh
 openspec-arch session s1 --compacted
