@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { isAbsolute, relative, resolve } from "node:path";
 import { parseArgs, type ParseArgsConfig } from "node:util";
 import { assembleContext, renderContext, type ContextRequest, type Level } from "../../context/index.js";
@@ -46,18 +46,33 @@ function sessionOf(io: Io, values: Values, name: string): string | undefined | f
 /** A path as given (relative to where the command runs) as a repository path, if it is inside the project. */
 function projectPath(io: Io, root: string, path: string): string | undefined {
   const rel = relative(root, isAbsolute(path) ? path : resolve(io.cwd, path)).split("\\").join("/");
-  return rel.startsWith("..") || isAbsolute(rel) ? undefined : rel;
+  return rel === ".." || rel.startsWith("../") || isAbsolute(rel) ? undefined : rel;
 }
 
-/** `path:line:` and `path:line-` prefixes of search output (grep -n, ripgrep, git grep). */
-export function parseSearchOutput(text: string): { path: string; line: number }[] {
+/**
+ * Hits in search output: `path:line:` for matches (grep -n, ripgrep, git
+ * grep) and `path-line-` for context lines (-C). A file name may itself
+ * contain `:12:` or `-12-`, so each possible split is tried in order and the
+ * first naming an existing file wins.
+ */
+export function parseSearchOutput(text: string, exists: (path: string) => boolean): { path: string; line: number }[] {
   const hits: { path: string; line: number }[] = [];
   for (const raw of text.split("\n")) {
-    const m = /^(.+?):(\d+)[:-]/.exec(raw);
-    if (m !== null) hits.push({ path: m[1]!, line: Number(m[2]) });
+    for (const m of raw.matchAll(/([:-])(\d+)\1/g)) {
+      const path = raw.slice(0, m.index);
+      if (path === "" || !exists(path)) continue;
+      hits.push({ path, line: Number(m[2]) });
+      break;
+    }
   }
   return hits;
 }
+
+/** The change a repository path belongs to: anything under `openspec/changes/<c>/` (design D11). */
+const changeOfPath = (path: string): string | undefined => {
+  const m = /^openspec\/changes\/([^/]+)\//.exec(path);
+  return m === null || m[1] === "archive" ? undefined : m[1];
+};
 
 const CONTEXT_HELP = `Gives the governing text work depends on: the target's, the principles', its
 ancestors', and that of its governing dependencies, closest first. Notices
@@ -141,9 +156,8 @@ export const contextCommand: Command = {
       const path = projectPath(io, project.root, values["file"] as string);
       if (path === undefined) return usage(`'${values["file"]}' is outside the project`);
       request.file = { path, from: Number(m[1]), to: Number(m[2]) };
-      // A file inside a change's overlay directory makes that change the active one.
-      const inChange = /^openspec\/changes\/([^/]+)\/architecture\//.exec(path);
-      if (change === undefined && inChange !== null) change = inChange[1];
+      // A file inside a change makes that change the active one.
+      if (change === undefined) change = changeOfPath(path);
     }
     if (values["search-output"] !== undefined) {
       const source = values["search-output"] as string;
@@ -153,10 +167,13 @@ export const contextCommand: Command = {
       } catch (error) {
         return usage(`could not read '${source}': ${error instanceof Error ? error.message : String(error)}`);
       }
-      request.hits = parseSearchOutput(text).flatMap((h) => {
+      request.hits = parseSearchOutput(text, (p) => existsSync(isAbsolute(p) ? p : resolve(io.cwd, p))).flatMap((h) => {
         const path = projectPath(io, project.root, h.path);
         return path === undefined ? [] : [{ path, line: h.line }];
       });
+      // Hits inside one change make it the active change; hits in several leave the choice to --change.
+      const changes = [...new Set(request.hits.map((h) => changeOfPath(h.path)).filter((c): c is string => c !== undefined))];
+      if (change === undefined && changes.length === 1) change = changes[0];
     }
     const ledger = session === undefined ? undefined : readLedger(project.root, session);
     if (change === undefined && ledger?.change !== undefined && isActiveChange(project, ledger.change)) change = ledger.change;
@@ -172,9 +189,11 @@ export const contextCommand: Command = {
       emit(io.stdout, { data: { notices: result.notices }, text: lines.join("\n") }, values["json"] === true);
       return ExitCode.Ok;
     }
-    if (hook && ledger !== undefined) {
-      for (const it of result.items) if (it.fingerprint !== undefined && it.role !== "full") ledger.shown[it.id] = it.fingerprint;
-      writeLedger(project.root, ledger);
+    if (hook && session !== undefined) {
+      // Merge into the ledger as it is now, so a concurrent call's entries (or a `use`) aren't lost.
+      const current = readLedger(project.root, session);
+      for (const it of result.items) if (it.fingerprint !== undefined && it.role !== "full") current.shown[it.id] = it.fingerprint;
+      writeLedger(project.root, current);
     }
     if (values["json"] === true) io.stdout.write(`${JSON.stringify({ version: 1, ...result }, null, 2)}\n`);
     else io.stdout.write(renderContext(result));

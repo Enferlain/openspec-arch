@@ -49,7 +49,7 @@ Other targets:
 | `--bead <id>` | What the bead's description cites (beads are read live) |
 | `--spec <capability>` | The capability's requirements, and the architecture citing them |
 | `--file <path> --lines <from>:<to>` | The sections a read covered: their governing text and their ancestors' |
-| `--search-output <file\|->` | The IDs hit by `grep -n`-style output (`path:line:` prefixes) |
+| `--search-output <file\|->` | The IDs hit by `grep -n`-style output (`path:line:` prefixes, and `path-line-` context lines) |
 
 Levels: `--index` (navigation only), `--contract` (the default) and `--full`.
 
@@ -89,7 +89,7 @@ When an agent reads part of an architecture file, its harness's hook (or the age
 openspec-arch context --file openspec/architecture/runstate.md --lines 29:31 --session s1
 ```
 
-and gets the governing text of the sections the range covers, and of their ancestors, within the hook budget. A file under `openspec/changes/<c>/architecture/` resolves in change `<c>`'s view.
+and gets the governing text of the sections the range covers, and of their ancestors, within the hook budget. A file anywhere under `openspec/changes/<c>/` resolves in change `<c>`'s view. Reading an accepted document that the active change replaces gives the change's version of its IDs, and names any the change removes.
 
 For a search, the hook passes the search output:
 
@@ -98,7 +98,7 @@ grep -rn swap openspec/architecture > hits.txt
 openspec-arch context --search-output hits.txt --session s1
 ```
 
-which lists every ID hit, gives the governing text of the first ones that fit, and counts the rest.
+which lists every ID hit, gives the governing text of the first ones that fit, and counts the rest. Match lines (`path:line:`) and context lines (`path-line-`, from `-C`) both count. Hits inside one change's files make that change the active one.
 
 ### Sessions
 
@@ -115,4 +115,4 @@ openspec-arch use rework-swap --session s1
 openspec-arch use --clear --session s1
 ```
 
-Context calls with that session then resolve in the change's view unless given another `--change`. The active change is, in order: `--change`; a file inside the change's overlay directory; the session's selection; otherwise none, with notices of the changes proposing revisions.
+Context calls with that session then resolve in the change's view unless given another `--change`. The active change is, in order: `--change`; a file inside the change (or search hits all inside it); the session's selection; otherwise none, with notices of the changes proposing revisions.

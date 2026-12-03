@@ -52,7 +52,8 @@ export function writeLedger(root: string, ledger: Ledger, now = Date.now()): voi
   writeFileSync(temp, JSON.stringify(ledger));
   renameSync(temp, path);
   for (const name of readdirSync(dir)) {
-    if (!name.endsWith(".json")) continue;
+    // Ledgers, and temporary files a crash left behind.
+    if (!name.endsWith(".json") && !name.endsWith(".tmp")) continue;
     try {
       if (now - statSync(join(dir, name)).mtimeMs > MAX_AGE_MS) rmSync(join(dir, name), { force: true });
     } catch {

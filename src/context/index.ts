@@ -79,6 +79,9 @@ export interface ContextResult {
   navigation: { id: string; title: string; path: string; tokens: number; authority: string; children: string[] }[];
   /** Open tasks of the change citing the resolved IDs. */
   tasks: { line: number; text: string }[];
+  /** Open tasks and supporting references that didn't fit the budget. */
+  moreTasks: number;
+  moreSupporting: number;
   cycles: string[][];
   omitted: { id: string; tokens: number; why: string; command: string }[];
   /** Matches found but not included (search output). */
@@ -199,6 +202,21 @@ interface Resolved {
   more: number;
 }
 
+/** A citation's target (an ID, possibly renamed, or a `spec:` reference) as the view resolves it. */
+function resolveIn(a: Assembly, raw: string): string | undefined {
+  const id = raw.replace(/^§/, "");
+  if (id.startsWith("spec:")) {
+    const r = resolveSpecRef(specView(a.project.specs, a.change), id.slice(5));
+    if (r.kind === "requirement" || r.kind === "renamed") return `spec:${r.requirement.capability}/${r.requirement.slug}`;
+    if (r.kind === "capability") return `spec:${r.capability.path}`;
+    return undefined;
+  }
+  const r = resolveId(a.view.set.units, a.project.architecture.registry, id);
+  if (r.kind === "declared") return r.unit.id;
+  if (r.kind === "renamed" && r.unit !== undefined) return r.unit.id;
+  return undefined;
+}
+
 function resolveTargets(a: Assembly, request: ContextRequest): Resolved {
   const { project, view, change } = a;
   const targets: string[] = [];
@@ -206,30 +224,23 @@ function resolveTargets(a: Assembly, request: ContextRequest): Resolved {
   const add = (id: string): void => {
     if (!targets.includes(id)) targets.push(id);
   };
-  const resolveOne = (raw: string): string | undefined => {
-    const id = raw.replace(/^§/, "");
-    if (id.startsWith("spec:")) {
-      const r = resolveSpecRef(specView(project.specs, change), id.slice(5));
-      if (r.kind === "requirement" || r.kind === "renamed") return `spec:${r.requirement.capability}/${r.requirement.slug}`;
-      if (r.kind === "capability") return `spec:${r.capability.path}`;
-      return undefined;
+  const resolveOne = (raw: string): string | undefined => resolveIn(a, raw);
+  // A line of a file: the IDs there, in the view. An accepted document the change replaces is read as
+  // accepted text, and its IDs are taken from the change's view; one the change removes is reported.
+  const idsAt = (path: string, from: number, to: number): void => {
+    const doc = documentAt(view, path) ?? documentAt(project.views.get(), path);
+    for (const u of doc === undefined ? [] : unitsAt(doc, from, to)) {
+      if (view.set.units.has(u.id)) add(u.id);
+      else if (!notFound.includes(u.id)) notFound.push(u.id);
     }
-    const r = resolveId(view.set.units, project.architecture.registry, id);
-    if (r.kind === "declared") return r.unit.id;
-    if (r.kind === "renamed" && r.unit !== undefined) return r.unit.id;
-    return undefined;
   };
 
   if (request.file !== undefined) {
-    const doc = documentAt(view, request.file.path);
-    for (const u of doc === undefined ? [] : unitsAt(doc, request.file.from, request.file.to)) add(u.id);
+    idsAt(request.file.path, request.file.from, request.file.to);
     return { subject: `${request.file.path}:${request.file.from}-${request.file.to}`, targets, notFound, hook: true, search: false, explicit: false, more: 0 };
   }
   if (request.hits !== undefined) {
-    for (const hit of request.hits) {
-      const doc = documentAt(view, hit.path);
-      for (const u of doc === undefined ? [] : unitsAt(doc, hit.line)) add(u.id);
-    }
+    for (const hit of request.hits) idsAt(hit.path, hit.line, hit.line);
     return { subject: `search output (${request.hits.length} lines)`, targets, notFound, hook: true, search: true, explicit: false, more: 0 };
   }
   if (request.ids !== undefined && request.ids.length > 0) {
@@ -299,13 +310,24 @@ function noticesFor(a: Assembly, shown: Set<string>, subjectArgs: string): Notic
       });
     }
   }
-  for (const r of a.freshness.relationships) {
-    if (!inView(r) || !shown.has(r.consumer)) continue;
+  // The relationships in effect in the view: a change's own state where it differs, else the accepted one.
+  const effective = new Map<string, (typeof a.freshness.relationships)[number]>();
+  for (const r of a.freshness.relationships) if (r.change === undefined) effective.set(`${r.consumer}\0${r.dependency}`, r);
+  if (a.change !== undefined) {
+    const ownView = a.project.views.get(a.change);
+    for (const key of [...effective.keys()]) if (!ownView.set.units.has(key.split("\0")[0]!) && !key.startsWith("file:")) effective.delete(key);
+    for (const r of a.freshness.relationships) if (inView(r)) effective.set(`${r.consumer}\0${r.dependency}`, r);
+  }
+  for (const r of effective.values()) {
+    if (!shown.has(r.consumer)) continue;
     if (r.status === "suspect") notices.push({ type: "suspect", message: `'${r.consumer}' depends on '${r.dependency}', which needs review since it changed`, command: `openspec-arch review ${r.consumer}${a.change === undefined ? "" : ` --change ${a.change}`}` });
     if (r.status === "escalated") notices.push({ type: "escalated", message: `the review of '${r.consumer}' → '${r.dependency}' was escalated: ${r.record?.reason ?? ""}`, command: `openspec-arch review ${r.consumer}` });
   }
-  for (const t of a.freshness.triage) {
-    if (!inView(t) || !shown.has(t.principle)) continue;
+  // A change that rewords a principle has its own triage; otherwise the accepted one applies in its view.
+  const triage = a.freshness.triage.filter(inView);
+  if (a.change !== undefined) for (const t of a.freshness.triage) if (t.change === undefined && !triage.some((x) => x.principle === t.principle)) triage.push(t);
+  for (const t of triage) {
+    if (!shown.has(t.principle)) continue;
     notices.push({ type: "triage", message: `principle '${t.principle}' changed; ${t.consumers.length} consumers await triage`, command: `openspec-arch triage ${t.principle}${t.change === undefined ? "" : ` --change ${t.change}`}` });
   }
   if (a.change !== undefined) {
@@ -328,6 +350,15 @@ export function renderItem(item: ContextItem): string[] {
   if (item.replaces !== undefined) lines.push(`   replaces accepted ${item.replaces.id} (${short(item.replaces.fingerprint)})`);
   lines.push(item.text === "" ? "   (no governing text)" : item.text, "");
   return lines;
+}
+
+/** The arguments that repeat a request's target, for the command listing all its notices. */
+function noticeArgs(request: ContextRequest): string {
+  if (request.ids !== undefined && request.ids.length > 0) return `--ids ${request.ids.join(",")}`;
+  if (request.bead !== undefined) return `--bead ${request.bead}`;
+  if (request.spec !== undefined) return `--spec ${request.spec}`;
+  if (request.file !== undefined) return `--file ${request.file.path} --lines ${request.file.from}:${request.file.to}`;
+  return "";
 }
 
 /** Assemble context. `fetchArgs` is appended to fetch commands (e.g. `--change c1`). */
@@ -404,7 +435,8 @@ export function assembleContext(project: Project, request: ContextRequest): Cont
   if (noticeTokens > limit * NOTICE_SHARE) {
     const counts = new Map<Notice["type"], number>();
     for (const n of notices) counts.set(n.type, (counts.get(n.type) ?? 0) + 1);
-    const listing = request.ids !== undefined && request.ids.length > 0 ? `openspec-arch context --ids ${request.ids.join(",")}${changeArg} --notices` : "openspec-arch status";
+    const args = noticeArgs(request);
+    const listing = args === "" && change === undefined ? "openspec-arch status" : `openspec-arch context ${args === "" ? `--change ${change}` : `${args}${changeArg}`} --notices`;
     collapsed = [...counts].map(([type, count]) => ({ type, count, command: listing })).sort((x, y) => (x.type < y.type ? -1 : 1));
     noticeTokens = estimateTokens(collapsed.map((c) => `  ${c.type}: ${c.count} → ${c.command}`).join("\n"));
   }
@@ -423,6 +455,8 @@ export function assembleContext(project: Project, request: ContextRequest): Cont
     supporting: [],
     navigation: [],
     tasks: [],
+    moreTasks: 0,
+    moreSupporting: 0,
     cycles,
     omitted: [],
     more: 0,
@@ -441,8 +475,9 @@ export function assembleContext(project: Project, request: ContextRequest): Cont
       result.shownEarlier.push(m.id);
       continue;
     }
-    const first = resolved.explicit && result.items.length === 0 && m.role === "target";
-    if (!full && (result.budget.used + it.tokens <= limit || first)) {
+    // Retrieval always progresses: the first requested slice, and with --full the first target's complete text, always go in.
+    const first = resolved.explicit && m.id === resolved.targets[0] && ((m.role === "target" && result.items.length === 0) || (m.role === "full" && !result.items.some((x) => x.role === "full")));
+    if ((!full || first) && (result.budget.used + it.tokens <= limit || first)) {
       if (result.budget.used + it.tokens > limit) it.overBudget = true;
       result.items.push(it);
       result.budget.used += it.tokens;
@@ -463,11 +498,31 @@ export function assembleContext(project: Project, request: ContextRequest): Cont
     if (r.kind !== "supporting" || r.source.kind !== "unit" || !unitTargets.includes(r.source.id) || r.resolved === undefined || r.resolved.startsWith("spec:")) continue;
     if (!shownIds.has(r.resolved)) supporting.add(r.resolved);
   }
-  result.supporting = [...supporting].sort().map((id) => ({ id, tokens: estimateTokens(fullText(a, id)) }));
-  if (change !== undefined) {
-    result.tasks = openTasks(project, change).filter((t) => citationsInText(t.text).some((c) => c.target.kind === "id" && shownIds.has(c.target.id)));
+  const allSupporting = [...supporting].sort().map((id) => ({ id, tokens: estimateTokens(fullText(a, id)) }));
+  const allTasks =
+    change === undefined
+      ? []
+      : openTasks(project, change).filter((t) =>
+          citationsInText(t.text).some((c) => {
+            const id = resolveIn(a, c.target.kind === "id" ? c.target.id : `spec:${c.target.ref}`);
+            return id !== undefined && shownIds.has(id);
+          }),
+        );
+  // Open tasks, then supporting references, as many as fit; the rest are counted, with where to find them.
+  for (const t of allTasks) {
+    const tokens = estimateTokens(`  tasks.md:${t.line}  ${t.text}`);
+    if (result.budget.used + tokens > limit) break;
+    result.tasks.push(t);
+    result.budget.used += tokens;
   }
-  result.budget.used += estimateTokens([...result.supporting.map((s) => s.id), ...result.tasks.map((t) => t.text)].join("\n"));
+  result.moreTasks = allTasks.length - result.tasks.length;
+  for (const sref of allSupporting) {
+    const tokens = estimateTokens(`${sref.id} (~${sref.tokens} tokens), `);
+    if (result.budget.used + tokens > limit) break;
+    result.supporting.push(sref);
+    result.budget.used += tokens;
+  }
+  result.moreSupporting = allSupporting.length - result.supporting.length;
   return result;
 }
 
@@ -504,8 +559,14 @@ export function renderContext(result: ContextResult): string {
   lines.push("");
   for (const it of result.items) lines.push(...renderItem(it));
   if (result.shownEarlier.length > 0) lines.push(`Shown earlier in this session, unchanged: ${result.shownEarlier.join(", ")}`, "");
-  if (result.tasks.length > 0) lines.push(`Open tasks of change ${result.change} citing these IDs:`, ...result.tasks.map((t) => `  tasks.md:${t.line}  ${t.text}`), "");
-  if (result.supporting.length > 0) lines.push(`Supporting references (not included): ${result.supporting.map((s) => `${s.id} (~${s.tokens} tokens)`).join(", ")}`, "");
+  if (result.tasks.length > 0 || result.moreTasks > 0) {
+    lines.push(`Open tasks of change ${result.change} citing these IDs:`, ...result.tasks.map((t) => `  tasks.md:${t.line}  ${t.text}`));
+    if (result.moreTasks > 0) lines.push(`  … ${result.moreTasks} more in openspec/changes/${result.change}/tasks.md`);
+    lines.push("");
+  }
+  if (result.supporting.length > 0 || result.moreSupporting > 0) {
+    lines.push(`Supporting references (not included): ${result.supporting.map((s) => `${s.id} (~${s.tokens} tokens)`).join(", ")}${result.moreSupporting > 0 ? `${result.supporting.length > 0 ? ", " : ""}${result.moreSupporting} more (openspec-arch context <id> --full lists them)` : ""}`, "");
+  }
   if (result.cycles.length > 0) lines.push(`Dependency cycles: ${result.cycles.map((c) => [...c, c[0]].join(" → ")).join("; ")}`, "");
   if (result.omitted.length > 0) {
     if (result.more > 0) {
