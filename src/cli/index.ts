@@ -11,12 +11,19 @@ import type { Command, Io } from "./types.js";
 import { packageVersion } from "../version.js";
 import { recoverTransaction } from "../authority/transaction.js";
 import { findProjectRoot } from "../model/project.js";
+import { contextCommand, indexCommand, primeCommand, searchCommand, sessionCommand, useCommand } from "./commands/context.js";
 import { acceptCommand, archiveCheckCommand, editorialCommand, mvCommand, overlayCommand, seenCommand, withdrawCommand } from "./commands/authority.js";
 
 export type { Command, Io } from "./types.js";
 
 /** Registered subcommands, in help order. */
 export const commands: Command[] = [
+  primeCommand,
+  indexCommand,
+  searchCommand,
+  contextCommand,
+  useCommand,
+  sessionCommand,
   validateCommand,
   statusCommand,
   reviewCommand,

@@ -10,7 +10,7 @@ OpenSpec keeps the change lifecycle and the specs. Beads keeps the work.
 
 ## Status
 
-Under construction: task groups 1–7 of 13 are implemented (35 of 69 tasks),
+Under construction: task groups 1–8 of 13 are implemented (41 of 69 tasks),
 tracked in the OpenSpec change
 [`build-openspec-arch`](openspec/changes/build-openspec-arch/). It isn't
 published yet.
@@ -19,6 +19,10 @@ Working now:
 
 | Command | What it does |
 |---|---|
+| `openspec-arch prime` | Session-start orientation: areas, principles, active change, open obligations |
+| `openspec-arch index [<id>]` / `search <words>` | Navigate areas; find IDs (rank never confers authority) |
+| `openspec-arch context <id>…` | The governing text work depends on, within a budget, listing anything mandatory left out; also for a change, a bead, a spec, a file range or search output |
+| `openspec-arch use <c>` / `session <id> --compacted` | A session's active change; forget what it was shown |
 | `openspec-arch validate` | Checks architecture, references, specs and review records, on the working tree, the staged snapshot (`--staged`) or a commit (`--ci`); scoped by `--area` or `--since`; `--fix` rewrites citations of renamed IDs |
 | `openspec-arch impact <id>` | Everything that cites an ID or `spec:` reference; `--diff` shows what governing changes since a revision affect |
 | `openspec-arch status` | Open obligations: unaccepted text, overlays needing a rebase, unseen editorial entries, reviews and triage |
@@ -32,9 +36,9 @@ Working now:
 | `openspec-arch archive-check <c>` | Checks a change can be archived: no overlays left, no citation broken by its spec sync, no blocking obligation |
 | `openspec-arch git-hooks install` | Adds a pre-commit block that validates the staged snapshot |
 
-Not yet: context assembly for agents (`context`, `prime`), OpenSpec setup
-(`init`) and lifecycle integration, harness adapters, maintenance providers and
-migration.
+Not yet: OpenSpec setup (`init`) and lifecycle integration, agent skills,
+harness adapters (the hooks that call `context` on reads and searches),
+maintenance providers and migration.
 
 ## Documentation
 
@@ -43,6 +47,7 @@ migration.
 - [Validation](docs/validation.md): checks, snapshots, scopes, findings, the pre-commit hook
 - [Freshness](docs/freshness.md): review records, suspicion, triage, `impact --diff`
 - [Acceptance](docs/acceptance.md): authority, overlays, `accept`, editorial entries, `mv`, the archive check
+- [Context](docs/context.md): `prime`, `index`, `search`, `context`, budgets, sessions
 
 The design is in the [proposal](docs/proposal/openspec-arch-proposal.md) and
 the change's [design](openspec/changes/build-openspec-arch/design.md) and

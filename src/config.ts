@@ -25,13 +25,30 @@ export interface ArchConfig {
     /** Governing consumers above which an ID is reported as high fan-out. */
     fanOut: number;
   };
+  /** Context budgets in estimated tokens (characters ÷ 4). */
+  budgets: {
+    /** `context`. */
+    context: number;
+    /** Each read or search hook call: `context --file`, `context --search-output`. */
+    hook: number;
+    /** `prime`. */
+    prime: number;
+  };
 }
 
-const RESERVED_KEYS = new Set(["budgets", "hooks"]);
+const RESERVED_KEYS = new Set(["hooks"]);
 
 export function defaultConfig(): ArchConfig {
   // Provisional limits; task 13.3 sets the defaults from measurements on real content.
-  return { sources: [], tests: [], instructions: [], principles: [], blocking: [], limits: { governingTokens: 2000, fanOut: 25 } };
+  return {
+    sources: [],
+    tests: [],
+    instructions: [],
+    principles: [],
+    blocking: [],
+    limits: { governingTokens: 2000, fanOut: 25 },
+    budgets: { context: 24000, hook: 2000, prime: 3000 },
+  };
 }
 
 export function readConfig(source: FileSource): { config: ArchConfig; diagnostics: Diagnostic[] } {
@@ -73,6 +90,20 @@ export function readConfig(source: FileSource): { config: ArchConfig; diagnostic
           fail(`'limits.${name}' must be a positive integer`);
         } else {
           config.limits[name] = limit;
+        }
+      }
+    } else if (key === "budgets") {
+      if (value === null || typeof value !== "object" || Array.isArray(value)) {
+        fail("'budgets' must be a mapping");
+        continue;
+      }
+      for (const [name, budget] of Object.entries(value as Record<string, unknown>)) {
+        if (name !== "context" && name !== "hook" && name !== "prime") {
+          diagnostics.push(diagnostic("unknown-config-key", "warning", `unknown key 'budgets.${name}' in arch.yaml`, CONFIG_PATH));
+        } else if (typeof budget !== "number" || !Number.isInteger(budget) || budget < 1) {
+          fail(`'budgets.${name}' must be a positive integer`);
+        } else {
+          config.budgets[name] = budget;
         }
       }
     } else if (!RESERVED_KEYS.has(key)) {

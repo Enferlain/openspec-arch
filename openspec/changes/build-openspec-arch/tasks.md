@@ -58,12 +58,12 @@
 
 ## 8. Context
 
-- [ ] 8.1 Implement `index` and `search`; verify area-index and search-in-explanatory-text scenarios
-- [ ] 8.2 Implement closure computation, disclosure levels and change-scoped context (D9); verify context-for-bead, cycle, full-level and overlay-in-change scenarios
-- [ ] 8.3 Implement budgets from `arch.yaml`, notices-first with collapse, slice-boundary filling, omitted list, exit code 3, `--allow-incomplete`, and always-progress for explicit IDs; verify each architecture-context budget scenario and byte-identical repeated output
-- [ ] 8.4 Implement `context --file --lines`, search-output parsing from `path:line:` prefixes, the session ledger, `session --compacted` and `use <change>`; verify read-middle-of-section, repeated-read, after-compaction and grep-output scenarios
-- [ ] 8.5 Implement `prime`; verify the session-start scenario
-- [ ] 8.6 Document context commands, budgets and exit codes in `docs/context.md`; verify its examples against a fixture
+- [x] 8.1 Implement `index` and `search`; verify area-index and search-in-explanatory-text scenarios
+- [x] 8.2 Implement closure computation, disclosure levels and change-scoped context (D9); verify context-for-bead, cycle, full-level and overlay-in-change scenarios
+- [x] 8.3 Implement budgets from `arch.yaml`, notices-first with collapse, slice-boundary filling, omitted list, exit code 3, `--allow-incomplete`, and always-progress for explicit IDs; verify each architecture-context budget scenario and byte-identical repeated output
+- [x] 8.4 Implement `context --file --lines`, search-output parsing from `path:line:` prefixes, the session ledger, `session --compacted` and `use <change>`; verify read-middle-of-section, repeated-read, after-compaction and grep-output scenarios
+- [x] 8.5 Implement `prime`; verify the session-start scenario
+- [x] 8.6 Document context commands, budgets and exit codes in `docs/context.md`; verify its examples against a fixture
 
 ## 9. OpenSpec integration and agent guidance
 

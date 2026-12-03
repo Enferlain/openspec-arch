@@ -57,7 +57,7 @@ describe("docs/references.md examples", () => {
     const { readConfig } = await import("../../src/config.js");
     const { MemorySource } = await import("../../src/integrations/git/file-source.js");
     const result = readConfig(new MemorySource({ "openspec/arch.yaml": fencedBlocks("docs/references.md", "yaml")[0]! }));
-    expect(result).toEqual({ config: { sources: ["src/**/*.py"], tests: ["tests/**"], instructions: [], principles: [], blocking: [], limits: { governingTokens: 2000, fanOut: 25 } }, diagnostics: [] });
+    expect(result).toEqual({ config: { sources: ["src/**/*.py"], tests: ["tests/**"], instructions: [], principles: [], blocking: [], limits: { governingTokens: 2000, fanOut: 25 }, budgets: { context: 24000, hook: 2000, prime: 3000 } }, diagnostics: [] });
   });
 
   it("the python example's citation is found by the scanner", async () => {
@@ -186,5 +186,55 @@ describe("docs/acceptance.md examples", () => {
       }
     }
     expect(results.map((c) => c.split(" ")[1])).toEqual(["accept", "overlay", "overlay", "accept", "editorial", "seen", "seen", "withdraw", "mv", "archive-check"]);
+  });
+});
+
+describe("docs/context.md examples", () => {
+  it("configures the documented budgets", async () => {
+    const { readConfig } = await import("../../src/config.js");
+    const { MemorySource } = await import("../../src/integrations/git/file-source.js");
+    const result = readConfig(new MemorySource({ "openspec/arch.yaml": fencedBlocks("docs/context.md", "yaml")[0]! }));
+    expect(result.diagnostics).toEqual([]);
+    expect(result.config.budgets).toEqual({ context: 24000, hook: 2000, prime: 3000 });
+  });
+
+  it("runs every documented command against a fixture", async () => {
+    const { createTestRepo } = await import("../helpers/git-repo.js");
+    const { withAcceptance } = await import("../helpers/acceptance.js");
+    const { main } = await import("../../src/cli/index.js");
+    const runstate = [
+      "---", "id: runstate", "---", "# Run state", "", "## What holds", "", "- One owner per run.", "",
+      "## Publication", "<!-- id: runstate.publication -->", "", "### What holds", "", "- A single swap installs the next generation.", "",
+      "### Design", "", "The swap uses a rename barrier.", "",
+      "## Restoration", "<!-- id: runstate.restoration -->", "", "### What holds", "", "- Identities survive restoration.", "",
+      "### Design", "", "Restoration replays the journal.", "It never rewrites identities.", "",
+    ].join("\n");
+    const repo = createTestRepo(
+      await withAcceptance({ "openspec/config.yaml": "schema: spec-driven\n", "openspec/changes/rework-swap/proposal.md": "# p\n", "openspec/architecture/runstate.md": runstate }),
+    );
+    try {
+      // The change proposes a revision, so `--change rework-swap` has something to show.
+      const overlay = "openspec/changes/rework-swap/architecture/runstate.md";
+      repo.write({ [overlay]: runstate.replace("A single swap", "A two-phase swap") });
+      const commands = fencedBlocks("docs/context.md", "sh").flatMap((b) => b.trim().split("\n"));
+      for (const command of commands) {
+        if (command.startsWith("grep ")) {
+          const { execSync } = await import("node:child_process");
+          execSync(command, { cwd: repo.root, shell: "/bin/sh" });
+          continue;
+        }
+        const args = (command.match(/"[^"]*"|\S+/g) ?? []).map((a) => a.replace(/^"|"$/g, "")).slice(1);
+        let out = "";
+        let err = "";
+        const code = await main(args, { stdout: { write: (t) => void (out += t) }, stderr: { write: (t) => void (err += t) }, cwd: repo.root, env: { ...process.env } });
+        expect(code, `${command}\n${out}${err}`).toBe(0);
+        if (command.includes("--lines 29:31")) expect(out).toContain("Identities survive restoration.");
+        if (command.includes("--search-output")) expect(out).toContain("Matches (");
+        if (command === "openspec-arch context runstate.publication --change rework-swap") expect(out).toContain("A two-phase swap");
+      }
+      expect(commands.length).toBeGreaterThanOrEqual(11);
+    } finally {
+      repo.dispose();
+    }
   });
 });
