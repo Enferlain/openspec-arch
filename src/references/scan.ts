@@ -27,7 +27,7 @@ const OPENSPEC = /^openspec\//;
  * Files matching a glob list. Patterns starting with `!` exclude what the
  * positive patterns include, as in `.gitignore`-style lists.
  */
-function matchingFiles(source: FileSource, globs: string[], unread: ReadFailure[], skipped: string[]): Set<string> {
+export function matchingFiles(source: FileSource, globs: string[], unread: ReadFailure[], skipped: string[]): Set<string> {
   const result = new Set<string>();
   const negative = globs.filter((g) => g.startsWith("!")).map((g) => picomatch(g.slice(1), { dot: true }));
   const excluded = (path: string): boolean => negative.some((isMatch) => isMatch(path));

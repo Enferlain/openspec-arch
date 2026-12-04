@@ -1,6 +1,10 @@
 import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { isAbsolute, join, relative, resolve } from "node:path";
 import { parseArgs, type ParseArgsConfig } from "node:util";
 import { planAccept, type AcceptPlan, type IdChange } from "../../authority/accept.js";
+import { ancestorsOf } from "../../documents/tree.js";
+import { computeAuthority } from "../../authority/index.js";
 import { checkArchive } from "../../authority/archive.js";
 import { markSeen, planWithdraw, recordEditorial } from "../../authority/editorial.js";
 import { planMove } from "../../authority/mv.js";
@@ -95,18 +99,80 @@ workflow safeguard against good-faith mistakes by agents, which run without a
 terminal. It is not a security boundary: anything running as you can write the
 same files.`;
 
+/**
+ * What `--import` accepts: the named IDs and, inside each (by the document tree), every unit with governing
+ * text that was never accepted. A baseline is for text never accepted: a unit with an acceptance record
+ * (edited since, or recorded under another normalizer) is refused, since an edit goes through ordinary
+ * acceptance with its decision.
+ */
+async function importedIds(root: string, named: string[], env: NodeJS.ProcessEnv): Promise<{ ids: string[] } | { refused: string[] }> {
+  const project = await loadProject(root, { beads: false, env });
+  const authority = computeAuthority(project);
+  const set = project.views.get().set;
+  const never = (id: string): boolean => {
+    const a = authority.units.get(id)?.authority;
+    return a?.kind === "unaccepted" && a.reason === "no-record";
+  };
+  const refused = named.flatMap((n) => {
+    const a = authority.units.get(n)?.authority;
+    return a === undefined || never(n) || a.kind === "none" ? [] : [`'${n}' has an acceptance record (${a.kind === "accepted" ? "accepted" : "edited since it was accepted"}); --import is only for text never accepted, so accept an edit with --decision instead`];
+  });
+  if (refused.length > 0) return { refused };
+  const ids = [...named];
+  for (const id of set.units.keys()) if (!ids.includes(id) && never(id) && named.some((n) => ancestorsOf(set, id).includes(n))) ids.push(id);
+  return { ids };
+}
+
+/** `--from <file>[:<line>[-<line>]]`: a committed, unmodified file in the project and, optionally, lines within it; or what's wrong. */
+function importSource(root: string, cwd: string, from: string): { path: string; lines?: string } | string {
+  const m = /^(.*?)(?::(\d+)(?:-(\d+))?)?$/.exec(from)!;
+  const path = relative(root, resolve(cwd, m[1]!)).split("\\").join("/");
+  if (path === ".." || path.startsWith("../") || isAbsolute(path)) return `'${m[1]}' is outside the project`;
+  let text: string;
+  try {
+    text = readFileSync(join(root, path), "utf8");
+  } catch {
+    return `'${m[1]}' can't be read`;
+  }
+  // The provenance names HEAD: the source must be there as it is now.
+  try {
+    const tracked = execFileSync("git", ["ls-files", "--error-unmatch", "--", path], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+    const dirty = execFileSync("git", ["status", "--porcelain", "--", path], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+    if (tracked.trim() === "" || dirty.trim() !== "") return `'${path}' has changes not committed: commit it first, so the commit recorded as provenance holds the text`;
+  } catch {
+    return `'${path}' isn't committed: commit it first, so the commit recorded as provenance holds the text`;
+  }
+  if (m[2] === undefined) return { path };
+  const start = Number(m[2]);
+  const end = m[3] === undefined ? start : Number(m[3]);
+  const count = text === "" ? 0 : text.split("\n").length - (text.endsWith("\n") ? 1 : 0);
+  if (start < 1 || end < start || end > count) return `'${from}': lines ${start}-${end} aren't within ${path} (${count} lines)`;
+  return { path, lines: `${start}-${end}` };
+}
+
 export const acceptCommand: Command = {
   name: "accept",
   summary: "Accept proposed or edited governing text (interactive terminal only)",
-  usage: "openspec-arch accept <id>… [--change <change>] --decision <source>",
+  usage: "openspec-arch accept <id>… [--change <change>] --decision <source>\n       openspec-arch accept --import <id>… --from <file>[:<line>[-<line>]] [--decision <source>]",
   help: ACCEPT_HELP,
   async run(args, io) {
-    const parsed = parse(io, this, args, { change: { type: "string" }, decision: { type: "string" } });
+    const parsed = parse(io, this, args, { change: { type: "string" }, decision: { type: "string" }, import: { type: "boolean" }, from: { type: "string" } });
     if (parsed === undefined) return ExitCode.Usage;
     const { values, positionals } = parsed;
-    const decision = values["decision"] as string | undefined;
+    const importing = values["import"] === true;
+    // An imported baseline needs no decision evidence (often there is none); it records where the text came from instead.
+    const given = values["decision"] as string | undefined;
+    const decision = given ?? (importing ? "none recorded (imported baseline)" : undefined);
     if (positionals.length === 0 || decision === undefined || decision.trim() === "") {
       io.stderr.write(`Usage: ${this.usage}\n`);
+      return ExitCode.Usage;
+    }
+    if (importing !== (values["from"] !== undefined)) {
+      io.stderr.write(`openspec-arch accept: --import and --from go together\nUsage: ${this.usage}\n`);
+      return ExitCode.Usage;
+    }
+    if (importing && values["change"] !== undefined) {
+      io.stderr.write("openspec-arch accept: --import accepts text extracted into openspec/architecture/; it takes no --change\n");
       return ExitCode.Usage;
     }
     if (io.interactive !== true || io.ask === undefined) {
@@ -117,8 +183,28 @@ export const acceptCommand: Command = {
     if (root === undefined) return ExitCode.Usage;
     const change = values["change"] as string | undefined;
     const commit = headCommit(root);
+    let imported: { method: "imported-baseline"; provenance: Record<string, string> } | undefined;
+    if (importing) {
+      const from = importSource(root, io.cwd, values["from"] as string);
+      if (typeof from === "string") {
+        io.stderr.write(`openspec-arch accept: --from ${from}\n`);
+        return ExitCode.Usage;
+      }
+      imported = { method: "imported-baseline", provenance: { source: from.path, ...(from.lines === undefined ? {} : { lines: from.lines }), ...(commit === undefined ? {} : { commit }), ...(given === undefined ? {} : { decisions: given }) } };
+    }
+    // An imported baseline for an area covers everything in it not yet accepted: the named units and the
+    // sections and documents they contain (by the document tree) that have governing text.
+    let named = positionals;
+    if (importing) {
+      const r = await importedIds(root, positionals, io.env);
+      if ("refused" in r) {
+        io.stderr.write(`openspec-arch accept: refused; nothing was changed:\n${r.refused.map((x) => `  ${x}\n`).join("")}`);
+        return ExitCode.Findings;
+      }
+      named = r.ids;
+    }
     // One timestamp for both plans, so the second can be compared with what was confirmed.
-    const request = { ids: positionals, ...(change === undefined ? {} : { change }), decision, approver: approverName(root, io.env), now: new Date(), ...(commit === undefined ? {} : { commit }) };
+    const request = { ids: named, ...(change === undefined ? {} : { change }), decision, approver: approverName(root, io.env), now: new Date(), ...(commit === undefined ? {} : { commit }), ...(imported ?? {}) };
     const first = await planAccept(root, request);
     if (first.kind === "refused") {
       io.stderr.write(`openspec-arch accept: refused; nothing was changed:\n${first.reasons.map((r) => `  ${r}\n`).join("")}`);
@@ -131,7 +217,8 @@ export const acceptCommand: Command = {
       return ExitCode.Findings;
     }
     // The plan goes where the person reads it; with --json, stdout holds only the result.
-    (values["json"] === true ? io.stderr : io.stdout).write(`${renderPlan(first.plan, decision, request.approver).join("\n")}\n\n`);
+    const provenance = imported === undefined ? [] : ["", `Imported baseline from ${imported.provenance["source"]}${imported.provenance["lines"] === undefined ? "" : `:${imported.provenance["lines"]}`}${commit === undefined ? "" : ` at ${commit.slice(0, 7)}`}.`];
+    (values["json"] === true ? io.stderr : io.stdout).write(`${[...renderPlan(first.plan, decision, request.approver), ...provenance].join("\n")}\n\n`);
     const answer = (await io.ask("Accept? [y/N] ")).trim().toLowerCase();
     if (answer !== "y" && answer !== "yes") {
       io.stderr.write("Nothing was changed.\n");

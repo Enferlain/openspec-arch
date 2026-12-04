@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { ExitCode } from "./exit-codes.js";
 import { impactCommand } from "./commands/impact.js";
 import { maintainCommand } from "./commands/maintain.js";
+import { migrateCommand } from "./commands/migrate.js";
 import { validateCommand } from "./commands/validate.js";
 import { gitHooksCommand } from "./commands/git-hooks.js";
 import { reviewCommand, statusCommand, triageCommand } from "./commands/freshness.js";
@@ -33,6 +34,7 @@ export const commands: Command[] = [
   triageCommand,
   impactCommand,
   maintainCommand,
+  migrateCommand,
   overlayCommand,
   acceptCommand,
   editorialCommand,

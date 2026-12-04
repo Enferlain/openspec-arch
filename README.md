@@ -10,7 +10,7 @@ OpenSpec keeps the change lifecycle and the specs. Beads keeps the work.
 
 ## Status
 
-Under construction: task groups 1–11 of 13 are implemented (60 of 69 tasks),
+Under construction: task groups 1–12 of 13 are implemented (64 of 69 tasks),
 tracked in the OpenSpec change
 [`build-openspec-arch`](openspec/changes/build-openspec-arch/). It isn't
 published yet.
@@ -28,9 +28,10 @@ Working now:
 | `openspec-arch status` | Open obligations: unaccepted text, overlays needing a rebase, unseen editorial entries, reviews and triage |
 | `openspec-arch review <consumer>` | Shows a consumer's governing dependencies, and what changed, and records a review; `--bead <id>` records that a bead was reconciled with what it cites |
 | `openspec-arch triage <principle>` | Records which consumers a changed principle affects |
+| `openspec-arch migrate inventory <file>…` / `rewrite-legacy` | Inventories existing design text (headings, historical identifiers like `D19` and every citation of them, what isn't mapped yet, memory candidates); rewrites legacy citations to `§id` only where confirmed |
 | `openspec-arch maintain` | Lists the beads findings would become (`--apply` writes them through bd, one bead per finding); `--package <area>` prepares a review package for an agent, `--report` records its findings as proposals |
 | `openspec-arch overlay <id> --change <c>` | Starts a change's proposal from the accepted document, recording its base; `--rebase` updates the base |
-| `openspec-arch accept <id>…` | Accepts proposed (`--change`) or edited governing text, at an interactive terminal only, as one transaction |
+| `openspec-arch accept <id>…` | Accepts proposed (`--change`) or edited governing text, at an interactive terminal only, as one transaction; `--import --from <file>:<lines>` accepts migrated text as a baseline with its provenance |
 | `openspec-arch editorial <id>` / `seen` | Records a rewording that keeps the meaning; the maintainer marks entries seen |
 | `openspec-arch withdraw --change <c> <id>` | Withdraws an overlay from a change |
 | `openspec-arch mv <old> <new>` | Renames an ID: declaration, `ids.yaml`, citations and records |
@@ -39,7 +40,7 @@ Working now:
 | `openspec-arch generate` | Rebuilds architecture blocks generated into instruction files |
 | `openspec-arch git-hooks install` | Adds a pre-commit block that validates the staged snapshot |
 
-Not yet: migration. Only the Claude Code adapter is
+Only the Claude Code adapter is
 built; `docs/adapters/` maps the others (Codex, OpenCode, OMP, Hermes,
 Antigravity) onto their hook systems. OpenSpec has no lifecycle actions yet, so
 the archive check runs from the skills.
@@ -54,6 +55,7 @@ the archive check runs from the skills.
 - [Context](docs/context.md): `prime`, `index`, `search`, `context`, budgets, sessions
 - [OpenSpec integration](docs/openspec.md): setup, the `arch` schema, the workflow, agent guidance, generated blocks
 - [Maintenance](docs/maintenance.md): findings to beads, bead baselines, review packages, code evidence
+- [Migration](docs/migration.md): inventory, extraction, the legacy crosswalk, imported baselines, confirmed rewrites
 - [Adapters](docs/adapters/claude-code.md): Claude Code (built, with captured hook payloads), and [Codex](docs/adapters/codex.md), [OpenCode](docs/adapters/opencode.md), [OMP](docs/adapters/omp.md), [Hermes](docs/adapters/hermes.md), [Antigravity](docs/adapters/antigravity.md)
 
 The design is in the [proposal](docs/proposal/openspec-arch-proposal.md) and

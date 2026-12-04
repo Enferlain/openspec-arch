@@ -5,6 +5,7 @@ import { findProjectRoot, loadProject } from "../../model/project.js";
 import { resolveId, resolveSpecRef, specView, targetKey, type RelationshipKind, type ResolvedRelationship } from "../../references/index.js";
 import { discoverEvidence, renderEvidence, type Provider } from "../../integrations/evidence/index.js";
 import { selectProvider } from "../../integrations/evidence/select.js";
+import { candidatesOf, legacyKeysFor, scanLegacy } from "../../migration/legacy.js";
 import { ExitCode } from "../exit-codes.js";
 import { emit } from "../output.js";
 import type { Command } from "../types.js";
@@ -96,11 +97,21 @@ export const impactCommand: Command = {
     const beadsLine =
       coverage.beads.kind === "ok" ? `${coverage.beads.count} beads read live` : `beads not checked (${coverage.beads.reason})`;
 
+    // Legacy references: citations of historical identifiers ids.yaml maps to this ID, as candidates (never rewritten here).
+    const legacyKeys = key === undefined || key.startsWith("spec:") ? [] : legacyKeysFor(project, key);
+    const legacy = legacyKeys.length === 0 ? [] : scanLegacy(project, legacyKeys, project.beads.kind === "ok" ? project.beads.beads : []).filter((c) => !c.declaration);
     const lines = [location === undefined ? what : `${what}  ${location}`];
-    if (groups.length === 0) lines.push("", "Nothing cites it.");
+    if (groups.length === 0 && legacy.length === 0) lines.push("", "Nothing cites it.");
     for (const g of groups) {
       lines.push("", `${g.kind} (${g.items.length})`);
       for (const r of g.items) lines.push(`  ${describeSource(r)}  ${r.path}${r.source.kind === "bead" ? "" : `:${r.line}`}`);
+    }
+    if (legacy.length > 0) {
+      lines.push("", `legacy (${legacy.length}): citations of ${legacyKeys.join(", ")}, which ids.yaml maps to it`);
+      for (const c of legacy) {
+        const others = candidatesOf(project, c.key).filter((x) => x !== key);
+        lines.push(`  ${c.key}${others.length === 0 ? "" : ` (also a candidate: ${others.join(", ")})`}  ${c.path}${c.path.startsWith("bead:") ? "" : `:${c.line}`}`);
+      }
     }
     lines.push("", `Coverage: ${coverage.code.filesScanned} source/test files scanned; ${beadsLine}.`);
 
@@ -112,6 +123,7 @@ export const impactCommand: Command = {
           query: input,
           location: location ?? null,
           relationships: groups.flatMap((g) => g.items.map((r) => ({ kind: g.kind, source: r.source, path: r.path, line: r.line, resolved: r.resolved !== undefined }))),
+          legacy: legacy.map((c) => ({ key: c.key, path: c.path, line: c.line, kind: c.kind, candidates: candidatesOf(project, c.key) })),
           coverage,
         },
         text: lines.join("\n"),

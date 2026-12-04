@@ -182,3 +182,18 @@ export async function updateBeadDescription(options: BeadsOptions, id: string, d
 export function addDependency(options: BeadsOptions, issue: string, dependsOn: string): Promise<WriteResult> {
   return write(options, ["dep", "add", issue, dependsOn], () => undefined);
 }
+
+export type MemoriesRead = { kind: "ok"; memories: { key: string; content: string }[] } | { kind: "unavailable" | "error"; reason: string };
+
+/** Beads memories (`bd memories --json`: an object of key → content, plus `schema_version`). */
+export async function listMemories(options: BeadsOptions): Promise<MemoriesRead> {
+  try {
+    const { stdout } = await bd(options, ["memories", "--json"]);
+    const data: unknown = JSON.parse(stdout.trim() === "" ? "{}" : stdout);
+    if (data === null || typeof data !== "object" || Array.isArray(data)) return { kind: "error", reason: "bd memories --json did not return an object" };
+    const memories = Object.entries(data as Record<string, unknown>).flatMap(([key, content]) => (key === "schema_version" || typeof content !== "string" ? [] : [{ key, content }]));
+    return { kind: "ok", memories: memories.sort((a, b) => (a.key < b.key ? -1 : 1)) };
+  } catch (error) {
+    return failure(error);
+  }
+}

@@ -27,7 +27,7 @@ Architecture written directly in `openspec/architecture/` is unaccepted until th
 openspec-arch accept runstate runstate.publication --decision "initial architecture"
 ```
 
-Content migrated from older design documents will be accepted with its provenance through `accept --import`, which comes with migration.
+Content migrated from older design documents is accepted with its provenance through `accept --import <id>… --from <file>[:<from>-<to>]` (see [migration](migration.md)): the record holds `method: imported-baseline` and the source file, lines and commit, and needs no decision evidence. Naming an area imports everything in it not accepted yet.
 
 ## Overlays
 

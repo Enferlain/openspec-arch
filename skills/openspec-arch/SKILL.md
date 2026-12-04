@@ -47,3 +47,9 @@ Rules:
   relationship with `openspec-arch review`, never clear suspicion by editing.
 - To apply or archive an `arch` change, use the `openspec-arch-apply` skill: archiving needs
   `openspec-arch archive-check <change>` first.
+- To bring existing design text into architecture (migration, `docs/migration.md`), you may run
+  `openspec-arch migrate inventory <file>`, draft the extracted documents in `openspec/architecture/` and the
+  `legacy` entries in `ids.yaml`, and write proposed rewrites with
+  `openspec-arch migrate rewrite-legacy --write-mapping <file>`. Leave the rest to the maintainer: accepting the
+  extraction (`openspec-arch accept --import`), confirming rewrites (`apply: true`, then `--mapping`) and
+  shrinking Beads memories. Extracted text stays unaccepted until then, which `validate` reports.

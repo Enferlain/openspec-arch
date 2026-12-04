@@ -95,10 +95,10 @@
 
 ## 12. Migration
 
-- [ ] 12.1 Implement `migrate inventory` (headings, sizes, historical identifiers, citing locations, unmapped headings, memory candidates via `bd memories`); verify the inventory, unmapped-heading and memory-candidate scenarios
-- [ ] 12.2 Implement legacy-citation resolution to candidates and `migrate rewrite-legacy` with individual confirmation or a mapping file; verify the two-candidates and partial-confirmation scenarios
-- [ ] 12.3 Implement `accept --import --from` with provenance; verify the baseline-for-an-area scenario
-- [ ] 12.4 Document the migration procedure in `docs/migration.md`; verify it step by step on the sd-scripts run-state fixture
+- [x] 12.1 Implement `migrate inventory` (headings, sizes, historical identifiers, citing locations, unmapped headings, memory candidates via `bd memories`); verify the inventory, unmapped-heading and memory-candidate scenarios
+- [x] 12.2 Implement legacy-citation resolution to candidates and `migrate rewrite-legacy` with individual confirmation or a mapping file; verify the two-candidates and partial-confirmation scenarios
+- [x] 12.3 Implement `accept --import --from` with provenance; verify the baseline-for-an-area scenario
+- [x] 12.4 Document the migration procedure in `docs/migration.md`; verify it step by step on the sd-scripts run-state fixture
 
 ## 13. Qualification
 

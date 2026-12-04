@@ -9,7 +9,7 @@ import { join } from "node:path";
  * `show`, `create … --metadata <json> --json`, `update` (title, description,
  * status, notes, repeatable `--set-metadata k=v` merged into the metadata, numeric-looking values
  * stored as numbers as bd does),
- * `dep add` and `close`. Every call is logged, so tests can check that a dry
+ * `dep add`, `close` and `memories --json`. Every call is logged, so tests can check that a dry
  * run wrote nothing.
  */
 export interface StubBead {
@@ -32,6 +32,8 @@ export interface StubBd {
   seed(beads: StubBead[]): void;
   /** The argument lists of every call, in order. */
   calls(): string[][];
+  /** Beads memories, by key (`bd remember`). */
+  remember(memories: Record<string, string>): void;
   /** Creation time given to beads created from now on (ISO 8601). */
   setNow(iso: string): void;
   dispose(): void;
@@ -49,6 +51,7 @@ const flags = (name) => args.flatMap((a, i) => (a === name ? [args[i + 1]] : [])
 const find = (id) => { const b = data.beads.find((x) => x.id === id); if (!b) { process.stderr.write("Error: no issue found: " + id + "\n"); save(); process.exit(1); } return b; };
 const [cmd, sub] = args;
 if (cmd === "list") { save(); process.stdout.write(JSON.stringify(data.beads)); process.exit(0); }
+if (cmd === "memories") { save(); process.stdout.write(JSON.stringify({ ...(data.memories || {}), schema_version: 1 })); process.exit(0); }
 if (cmd === "show") { save(); process.stdout.write(JSON.stringify([find(sub)])); process.exit(0); }
 if (cmd === "create") {
   const id = "m-" + (++data.next);
@@ -96,6 +99,11 @@ export function createStubBd(): StubBd {
       write(d);
     },
     calls: () => read().calls,
+    remember(memories) {
+      const d = read() as ReturnType<typeof read> & { memories?: Record<string, string> };
+      d.memories = { ...(d.memories ?? {}), ...memories };
+      write(d);
+    },
     setNow(iso) {
       const d = read();
       d.now = iso;

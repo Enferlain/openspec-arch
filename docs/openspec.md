@@ -33,7 +33,7 @@ Run: openspec-arch init
 
 `openspec-arch status` reports the same states.
 
-Then `openspec-arch git-hooks install` adds the pre-commit check (see [validation](validation.md)).
+Then `openspec-arch git-hooks install` adds the pre-commit check (see [validation](validation.md)). A project with existing design text brings it in area by area; see [migration](migration.md).
 
 ## The `arch` schema
 

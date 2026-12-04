@@ -42,7 +42,7 @@ Do the task, cite the IDs you implement in code where it helps (`§id` in a comm
 it in `tasks.md`. Run `openspec-arch validate` before committing. An unresolved citation is an error: cite a
 declared ID. Unaccepted text in `openspec/architecture/` is an error too: move that edit into an overlay in
 the change (the `openspec-arch-design` skill), record it as editorial if it only rewords accepted text, or
-leave it for the maintainer to accept.
+leave it for the maintainer to accept (as with text extracted by a migration, awaiting `accept --import`).
 
 Tasks can be applied while the change's overlays are still proposals; the maintainer accepts them before the
 change is archived.

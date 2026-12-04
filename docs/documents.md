@@ -137,6 +137,6 @@ legacy:             # historical identifiers, possibly many-to-many, never rewri
 - **`renamed`** maps an old ID to its new one. Chains like `a → b → c` resolve to the end. A cycle is an error.
 - **`removed`** records an ID that no longer exists, with a reason and optionally its replacement. An ID can't be both renamed and removed.
 - An ID that is still declared can't be listed as renamed or removed: citations of it would be ambiguous.
-- **`legacy`** maps historical identifiers, such as decision numbers, to the IDs that now hold their content. The tool proposes rewrites of legacy citations, but never applies them on its own.
+- **`legacy`** maps historical identifiers, such as decision numbers, to the IDs that now hold their content. `impact` lists their citations as legacy references, and `migrate rewrite-legacy` proposes rewrites but applies only those you confirm (see [migration](migration.md)).
 
 `openspec-arch mv <old> <new>` renames an ID and maintains this file, along with every citation and record (see [acceptance](acceptance.md#renaming-an-id)). `validate --fix` rewrites citations of IDs renamed here by hand.
