@@ -144,3 +144,16 @@ bd prime                # Refresh Beads context
 
 **Architecture in one line:** issues live in a local Dolt DB; sync uses `refs/dolt/data` on your git remote; `.beads/issues.jsonl` is a passive export. See https://github.com/gastownhall/beads/blob/main/docs/core-concepts/sync-concepts.md for details and anti-patterns.
 <!-- END BEADS CODEX SETUP -->
+
+<!-- BEGIN OPENSPEC-ARCH v:1 -->
+## Architecture (openspec-arch)
+
+Persistent architecture lives in `openspec/architecture/`. `What holds` and `requires` establish governing constraints. `§id` cites architecture; `§spec:<capability>/<requirement>` cites a requirement.
+
+- Start sessions with `openspec-arch prime`. Before planning, implementing or reviewing work governed by architecture, retrieve the relevant context with `openspec-arch context <id>…` or `--bead <id>`. Include `--change <c>` when working within a change. Retrieve all omitted mandatory context before proceeding.
+- Treat accepted architecture as authoritative. Proposed overlays govern only their change's proposed implementation; unaccepted text is not an agreed decision.
+- Propose changes to governing meaning through overlays. Only the maintainer may accept them. Never run `openspec-arch accept`. Use `editorial` only for changes that preserve meaning.
+- Review affected dependencies explicitly using `openspec-arch review`. Editing a document does not resolve a review obligation.
+- Run `openspec-arch validate` before committing and `openspec-arch archive-check <c>` before archiving an `arch` change.
+- Use the relevant skill: `openspec-arch`, `openspec-arch-design`, `openspec-arch-maintain` or `openspec-arch-apply`.
+<!-- END OPENSPEC-ARCH -->

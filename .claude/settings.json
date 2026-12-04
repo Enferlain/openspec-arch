@@ -9,7 +9,46 @@
           }
         ],
         "matcher": ""
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "openspec-arch hook claude-code SessionStart",
+            "timeout": 30
+          }
+        ]
       }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "openspec-arch hook claude-code PreToolUse",
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Read|Grep|Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "openspec-arch hook claude-code PostToolUse",
+            "timeout": 30
+          }
+        ]
+      }
+    ]
+  },
+  "permissions": {
+    "ask": [
+      "Bash(openspec-arch accept:*)",
+      "Bash(openspec-arch maintain --apply:*)"
     ]
   }
 }

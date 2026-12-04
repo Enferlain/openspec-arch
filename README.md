@@ -20,7 +20,7 @@ npm install -g github:Enferlain/openspec-arch
 openspec-arch --version
 ```
 
-Or from a checkout: `pnpm install && pnpm link --global`.
+Or from a checkout: `pnpm install`, then put `node <checkout>/dist/cli/index.js` on the path (`npm link`, or a two-line wrapper script).
 
 ## Usage
 
@@ -111,6 +111,6 @@ pnpm typecheck
 node dist/cli/index.js --help
 ```
 
-`pnpm link --global` puts `openspec-arch` on the path. `node scripts/qualification/measure-sd-scripts.mjs`
+`npm link` (or a wrapper script running `node dist/cli/index.js`) puts `openspec-arch` on the path. `node scripts/qualification/measure-sd-scripts.mjs`
 repeats the [qualification](docs/qualification.md) measurements on an sd-scripts checkout. Work is tracked with
 [Beads](https://github.com/gastownhall/beads) (`bd ready`).
