@@ -3,6 +3,8 @@ import { diffImpact } from "../../freshness/diff.js";
 import { resolveCommit, RevisionSource } from "../../integrations/git/git-sources.js";
 import { findProjectRoot, loadProject } from "../../model/project.js";
 import { resolveId, resolveSpecRef, specView, targetKey, type RelationshipKind, type ResolvedRelationship } from "../../references/index.js";
+import { discoverEvidence, renderEvidence, type Provider } from "../../integrations/evidence/index.js";
+import { selectProvider } from "../../integrations/evidence/select.js";
 import { ExitCode } from "../exit-codes.js";
 import { emit } from "../output.js";
 import type { Command } from "../types.js";
@@ -120,6 +122,12 @@ export const impactCommand: Command = {
   },
 };
 
+/** A provider for tests to put in place of the configured one. */
+let providerOverride: Provider | undefined;
+export function setEvidenceProvider(provider: Provider | undefined): void {
+  providerOverride = provider;
+}
+
 /** `impact --diff`: what the governing changes since a revision affect (spec: architecture-freshness, indirect impact). */
 async function runDiff(since: string, positionals: string[], json: boolean, io: Parameters<Command["run"]>[1]): Promise<ExitCode> {
   if (positionals.length > 0) {
@@ -145,6 +153,10 @@ async function runDiff(since: string, positionals: string[], json: boolean, io: 
   lines.push("", `Indirect impact (${impact.indirect.length}):`, ...impact.indirect.map((i) => `  ${i.path.join(" → ")}`));
   lines.push("", `Other citations (${impact.cited.length}):`, ...impact.cited.map((c) => `  ${c.kind} ${c.source} → ${c.dependency}  ${c.path}${c.path.startsWith("bead:") ? "" : `:${c.line}`}`));
   if (impact.cycles.length > 0) lines.push("", "Dependency cycles:", ...impact.cycles.map((c) => `  ${[...c, c[0]].join(" → ")}`));
-  emit(io.stdout, { data: { since, commit, ...impact }, text: lines.join("\n") }, json);
+  // Discovered code evidence: candidates only, kept apart from everything above (spec: code-evidence).
+  const selected = providerOverride === undefined ? selectProvider(current.config, root, io.env) : { provider: providerOverride, reason: "" };
+  const evidence = await discoverEvidence(selected.provider, since, selected.reason === "" ? undefined : selected.reason);
+  lines.push("", ...renderEvidence(evidence, since));
+  emit(io.stdout, { data: { since, commit, ...impact, evidence }, text: lines.join("\n") }, json);
   return ExitCode.Ok;
 }

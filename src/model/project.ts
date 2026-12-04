@@ -46,6 +46,8 @@ export interface Project {
   views: ViewCache;
   code: CodeScan;
   references: ReferenceIndex;
+  /** The beads read live through bd, or why they couldn't be. */
+  beads: BeadsRead;
   diagnostics: Diagnostic[];
 }
 
@@ -92,5 +94,5 @@ export async function loadProject(root: string, options: LoadOptions = {}): Prom
     ...architecture.registry.diagnostics,
     ...references.diagnostics,
   ];
-  return { root, source, config, architecture, specs, views, code, references, diagnostics };
+  return { root, source, config, architecture, specs, views, code, references, beads, diagnostics };
 }

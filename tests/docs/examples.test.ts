@@ -1,16 +1,8 @@
 import { readFileSync } from "node:fs";
+import { fencedBlocks } from "../helpers/docs.js";
 import { describe, expect, it } from "vitest";
 import { parseDocument } from "../../src/documents/parse.js";
 import { parseRegistry } from "../../src/documents/registry.js";
-
-/** Fenced code blocks of a given language in a documentation file. */
-export function fencedBlocks(path: string, lang: string): string[] {
-  const text = readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
-  const blocks: string[] = [];
-  const fence = new RegExp("^```" + lang + "\\n([\\s\\S]*?)^```$", "gm");
-  for (let m = fence.exec(text); m !== null; m = fence.exec(text)) blocks.push(m[1] ?? "");
-  return blocks;
-}
 
 describe("docs/documents.md examples", () => {
   const markdown = fencedBlocks("docs/documents.md", "markdown");
@@ -57,7 +49,7 @@ describe("docs/references.md examples", () => {
     const { readConfig } = await import("../../src/config.js");
     const { MemorySource } = await import("../../src/integrations/git/file-source.js");
     const result = readConfig(new MemorySource({ "openspec/arch.yaml": fencedBlocks("docs/references.md", "yaml")[0]! }));
-    expect(result).toEqual({ config: { sources: ["src/**/*.py"], tests: ["tests/**"], instructions: [], principles: [], blocking: [], limits: { governingTokens: 2000, fanOut: 25 }, budgets: { context: 24000, hook: 2000, prime: 3000 }, hooks: { beadWrites: "block" } }, diagnostics: [] });
+    expect(result).toEqual({ config: { sources: ["src/**/*.py"], tests: ["tests/**"], instructions: [], principles: [], blocking: [], limits: { governingTokens: 2000, fanOut: 25 }, budgets: { context: 24000, hook: 2000, prime: 3000 }, hooks: { beadWrites: "block" }, evidence: { provider: "auto" } }, diagnostics: [] });
   });
 
   it("the python example's citation is found by the scanner", async () => {

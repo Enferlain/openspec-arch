@@ -1,0 +1,48 @@
+{
+  "base": "master",
+  "merge_base": "01198f784bb76fffa6c237a6db0588425eb52722",
+  "direction": "inbound",
+  "changed_total": 1,
+  "changed_returned": 1,
+  "changed_has_more": false,
+  "changed_files": [
+    "src/run.py"
+  ],
+  "seed_symbols": 1,
+  "seed_total": 1,
+  "seed_returned": 1,
+  "seed_has_more": false,
+  "seeds": [
+    {
+      "qn": "openspec-arch-fixture-cbm.src.run.swap",
+      "label": "Function",
+      "file": "src/run.py",
+      "start": 1,
+      "end": 3,
+      "seed_reason": "hunk"
+    }
+  ],
+  "impacted_total": 1,
+  "impacted_total_relation": "eq",
+  "impacted_shown": 1,
+  "impacted": [
+    {
+      "qn": "openspec-arch-fixture-cbm.src.run.publish",
+      "label": "Function",
+      "file": "src/run.py",
+      "hop": 1
+    }
+  ],
+  "impacted_has_more": false,
+  "module_total": 1,
+  "module_total_relation": "eq",
+  "module_returned": 1,
+  "module_has_more": false,
+  "impacted_modules": [
+    {
+      "module": "src/run.py",
+      "count": 1
+    }
+  ],
+  "truncated": false
+}

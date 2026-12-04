@@ -8,6 +8,8 @@ import { findProjectRoot, loadProject, type Project } from "../../model/project.
 import { ExitCode } from "../exit-codes.js";
 import { emit } from "../output.js";
 import type { Command, Io } from "../types.js";
+import { META, updateBead } from "../../integrations/beads/index.js";
+import { beadReferences, reviewedMetadata } from "../../maintenance/baselines.js";
 
 async function open(io: Io, name: string): Promise<Project | undefined> {
   const root = findProjectRoot(io.cwd);
@@ -62,7 +64,7 @@ function reportResult(io: Io, result: RecordResult, again: string, json: boolean
 }
 
 const REVIEW_USAGE =
-  "openspec-arch review <consumer> [--change <c>] [--json]\n       openspec-arch review <consumer> [--change <c>] --outcome <revised|unchanged|deferred|escalated> --reason <text> --expect <token> [--dependency <id>]... [--obligation <bead>]";
+  "openspec-arch review --bead <id> [--json]\n       openspec-arch review <consumer> [--change <c>] [--json]\n       openspec-arch review <consumer> [--change <c>] --outcome <revised|unchanged|deferred|escalated> --reason <text> --expect <token> [--dependency <id>]... [--obligation <bead>]";
 
 /** `openspec-arch review` (spec: architecture-freshness, review operation). */
 export const reviewCommand: Command = {
@@ -83,6 +85,7 @@ export const reviewCommand: Command = {
           expect: { type: "string" },
           dependency: { type: "string", multiple: true },
           obligation: { type: "string" },
+          bead: { type: "string" },
         },
       });
     } catch (error) {
@@ -90,6 +93,14 @@ export const reviewCommand: Command = {
       return ExitCode.Usage;
     }
     const { values, positionals } = parsed;
+    if (values.bead !== undefined) {
+      const other = positionals.length > 0 || values.change !== undefined || values.outcome !== undefined || values.reason !== undefined || values.expect !== undefined || values.dependency !== undefined || values.obligation !== undefined;
+      if (other) {
+        io.stderr.write(`openspec-arch review: --bead takes no consumer or review options\nUsage: ${REVIEW_USAGE}\n`);
+        return ExitCode.Usage;
+      }
+      return reviewBead(io, values.bead, values.json === true);
+    }
     const consumer = positionals[0];
     if (consumer === undefined || positionals.length > 1) {
       io.stderr.write(`Usage: ${REVIEW_USAGE}\n`);
@@ -171,6 +182,41 @@ export const reviewCommand: Command = {
     return ExitCode.Ok;
   },
 };
+
+/**
+ * `review --bead <id>`: record that the bead was reconciled with the current
+ * governing text of everything it cites (spec: architecture-maintenance, bead
+ * review baseline). Writes only the bead's `openspec_arch.reviewed` metadata.
+ */
+async function reviewBead(io: Io, id: string, json: boolean): Promise<ExitCode> {
+  const project = await open(io, "review");
+  if (project === undefined) return ExitCode.Usage;
+  if (project.beads.kind !== "ok") {
+    io.stderr.write(`openspec-arch review: beads could not be read (${project.beads.reason})\n`);
+    return ExitCode.Findings;
+  }
+  const bead = project.beads.beads.find((b) => b.id === id);
+  if (bead === undefined) {
+    io.stderr.write(`openspec-arch review: no bead '${id}'\n`);
+    return ExitCode.Findings;
+  }
+  const before = await beadReferences(project, bead);
+  if (before.length === 0) {
+    io.stderr.write(`openspec-arch review: bead ${id} cites no architecture ID or spec reference that resolves; nothing to review\n`);
+    return ExitCode.Findings;
+  }
+  const metadata = reviewedMetadata(project, bead);
+  const r = await updateBead({ cwd: project.root, env: io.env }, id, { metadata: { [META.reviewed]: JSON.stringify(metadata) } });
+  if (!r.ok) {
+    io.stderr.write(`openspec-arch review: bd could not update ${id}: ${r.reason}\n`);
+    return ExitCode.Findings;
+  }
+  const lines = [`Recorded that bead ${id} was reconciled with the current governing text of:`];
+  for (const ref of before) lines.push(`  ${ref.ref}${ref.status === "current" ? "" : ` (was ${ref.status}: ${ref.reason ?? ""})`}`);
+  lines.push("", "Its references are now current until that text changes again. Other updates to the bead never move this baseline.");
+  emit(io.stdout, { data: { bead: id, references: before.map((b) => b.ref), reviewed: metadata }, text: lines.join("\n") }, json);
+  return ExitCode.Ok;
+}
 
 const TRIAGE_USAGE =
   "openspec-arch triage <principle> [--change <change>] [--json]\n       openspec-arch triage <principle> [--change <change>] (--affected <id,id,…> | --none) --reason <text> --expect <token>";

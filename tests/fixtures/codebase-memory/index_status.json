@@ -1,0 +1,44 @@
+{
+  "project": "openspec-arch-fixture-cbm",
+  "nodes": 36,
+  "edges": 39,
+  "status": "ready",
+  "root_path": "<project>",
+  "indexed_at": "2026-12-04T06:24:38Z",
+  "parse_partial": {
+    "files": [],
+    "count": 0,
+    "truncated": false
+  },
+  "parse_unusable": {
+    "files": [],
+    "count": 0,
+    "truncated": false
+  },
+  "skipped": {
+    "files": [],
+    "count": 0,
+    "truncated": false
+  },
+  "not_indexed": {
+    "dirs": [],
+    "dirs_count": 1,
+    "files": [],
+    "files_count": 0,
+    "truncated": true,
+    "dirs_omitted": 1
+  },
+  "cross_repo": {
+    "status": "never_run"
+  },
+  "doc_links": {
+    "mentions": 2,
+    "unresolved": {},
+    "status": "ok"
+  },
+  "watch": {
+    "watched": false,
+    "reason": "not_session_project",
+    "hint": "Auto-sync watches only the active MCP session's project; re-run index_repository to refresh this index."
+  }
+}

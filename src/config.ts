@@ -42,6 +42,10 @@ export interface ArchConfig {
      */
     beadWrites: "block" | "after";
   };
+  /** Discovered code evidence: `auto` uses Codebase Memory when its CLI is found; `none` turns it off. */
+  evidence: {
+    provider: "auto" | "none" | "codebase-memory";
+  };
 }
 
 const RESERVED_KEYS = new Set<string>();
@@ -57,6 +61,7 @@ export function defaultConfig(): ArchConfig {
     limits: { governingTokens: 2000, fanOut: 25 },
     budgets: { context: 24000, hook: 2000, prime: 3000 },
     hooks: { beadWrites: "block" },
+    evidence: { provider: "auto" },
   };
 }
 
@@ -124,6 +129,16 @@ export function readConfig(source: FileSource): { config: ArchConfig; diagnostic
         if (name !== "beadWrites") diagnostics.push(diagnostic("unknown-config-key", "warning", `unknown key 'hooks.${name}' in arch.yaml`, CONFIG_PATH));
         else if (setting !== "block" && setting !== "after") fail("'hooks.beadWrites' must be 'block' or 'after'");
         else config.hooks.beadWrites = setting;
+      }
+    } else if (key === "evidence") {
+      if (value === null || typeof value !== "object" || Array.isArray(value)) {
+        fail("'evidence' must be a mapping");
+        continue;
+      }
+      for (const [name, setting] of Object.entries(value as Record<string, unknown>)) {
+        if (name !== "provider") diagnostics.push(diagnostic("unknown-config-key", "warning", `unknown key 'evidence.${name}' in arch.yaml`, CONFIG_PATH));
+        else if (setting !== "auto" && setting !== "none" && setting !== "codebase-memory") fail("'evidence.provider' must be 'auto', 'none' or 'codebase-memory'");
+        else config.evidence.provider = setting;
       }
     } else if (!RESERVED_KEYS.has(key)) {
       diagnostics.push(diagnostic("unknown-config-key", "warning", `unknown key '${key}' in arch.yaml`, CONFIG_PATH));

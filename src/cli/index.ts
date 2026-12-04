@@ -3,6 +3,7 @@ import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { ExitCode } from "./exit-codes.js";
 import { impactCommand } from "./commands/impact.js";
+import { maintainCommand } from "./commands/maintain.js";
 import { validateCommand } from "./commands/validate.js";
 import { gitHooksCommand } from "./commands/git-hooks.js";
 import { reviewCommand, statusCommand, triageCommand } from "./commands/freshness.js";
@@ -31,6 +32,7 @@ export const commands: Command[] = [
   reviewCommand,
   triageCommand,
   impactCommand,
+  maintainCommand,
   overlayCommand,
   acceptCommand,
   editorialCommand,

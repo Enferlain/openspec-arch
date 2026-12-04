@@ -127,8 +127,8 @@ If the journal exists when a command starts, the tool restores the original cont
 | Review | `openspec/.arch/reviews/<consumer-id>.yaml`, `openspec/changes/<c>/.arch/reviews/<consumer-id>.yaml` | Per-relationship fingerprints for both sides |
 | Acceptance | `openspec/.arch/acceptance/<id>.yaml` | Latest acceptance plus editorial chain and `seen` marker |
 | Principle triage | `openspec/.arch/triage/<principle-id>.yaml` | Fingerprint triaged against, affected consumers chosen |
-| Bead finding map | Bead metadata key `openspec-arch.finding` | Set through `bd update --set-metadata`; no repository state |
-| Bead review baseline | Bead metadata key `openspec-arch.reviewed`: JSON map from cited reference to fingerprint | Written only by `review --bead`; other bead updates never touch it |
+| Bead finding map | Bead metadata keys `openspec_arch.finding` and `openspec_arch.revision` (bd accepts only `[a-zA-Z_][a-zA-Z0-9_./]*` as a key, so not `openspec-arch`) | Set through `bd create --metadata` and `bd update --set-metadata`; no repository state |
+| Bead review baseline | Bead metadata key `openspec_arch.reviewed`: JSON with the normalizer, the commit, and a map from cited reference to fingerprint | Written only by `review --bead`; other bead updates never touch it |
 
 All YAML is written by one serializer with fixed key order, dependencies sorted by ID, and a `version: 1` header. `review` implements the stale-write check by comparing a hash of the record file and the fingerprints taken when the review was presented with the values just before writing.
 
@@ -176,7 +176,7 @@ The dedupe ledger is `$(git-path)/openspec-arch/sessions/<session-id>.json`. It 
 
   Findings that depend on bead data say they were read live.
 - **A bead's baseline per cited reference:**
-  - the fingerprint recorded under `openspec-arch.reviewed`, if there is one;
+  - the fingerprint recorded under `openspec_arch.reviewed`, if there is one;
   - otherwise, the governing content at the last commit before its `created_at`.
 
   `created_at` never changes, so ordinary progress updates can't reset a baseline (spec: architecture-maintenance).

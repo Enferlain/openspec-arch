@@ -1,0 +1,9 @@
+{
+  "projects": [
+    {
+      "name": "openspec-arch-fixture-cbm",
+      "root_path": "<project>",
+      "branch": "master"
+    }
+  ]
+}

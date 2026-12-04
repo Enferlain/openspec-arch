@@ -1,7 +1,8 @@
 import { existsSync, readFileSync } from "node:fs";
 import { isAbsolute, relative, resolve } from "node:path";
 import { parseArgs, type ParseArgsConfig } from "node:util";
-import { assembleContext, renderContext, type ContextRequest, type Level } from "../../context/index.js";
+import { assembleContext, renderContext, type ContextRequest, type Level, type Notice } from "../../context/index.js";
+import { beadReferences, type BeadReference } from "../../maintenance/baselines.js";
 import { indexOf, prime, renderIndex, renderSearch, searchArchitecture } from "../../context/navigation.js";
 import { changeOfPath, parseSearchOutput } from "../../context/paths.js";
 import { compactSession, readLedger, updateLedger, validSession } from "../../context/session.js";
@@ -67,6 +68,16 @@ complete text). Supporting references are listed by ID and size only.
 --session <id> (or OPENSPEC_ARCH_SESSION) makes --file and --search-output
 skip governing text the session was already shown, unchanged.`;
 
+/** Notices for references a bead cites whose governing text differs from the bead's baseline (spec: architecture-maintenance, bead context and freshness). */
+function beadNotices(refs: BeadReference[], bead: string): Notice[] {
+  return refs.flatMap((r): Notice[] => {
+    if (r.status === "current") return [];
+    if (r.status === "no-baseline") return [{ type: "bead-baseline", message: `bead ${bead} has no baseline for '${r.ref}' (${r.reason ?? ""}); check it against the text below`, command: `openspec-arch review --bead ${bead}` }];
+    const diff = r.commit === undefined ? "" : `git diff ${r.commit.slice(0, 12)} -- ${r.path ?? "openspec/specs"}; then `;
+    return [{ type: "bead-baseline", message: `'${r.ref}' changed since bead ${bead} was ${r.source === "reviewed" ? "reviewed against it" : "written"}: ${r.reason ?? ""}`, command: `${diff}openspec-arch review --bead ${bead}` }];
+  });
+}
+
 export const contextCommand: Command = {
   name: "context",
   summary: "Give the governing text that work on IDs, a change, a bead, a spec or a file range depends on",
@@ -123,6 +134,12 @@ export const contextCommand: Command = {
         return ExitCode.IncompleteContext;
       }
       request.bead = values["bead"] as string;
+      const bead = project.beads.kind === "ok" ? project.beads.beads.find((b) => b.id === request.bead) : undefined;
+      if (bead === undefined) {
+        io.stderr.write(`openspec-arch context: bd has no bead '${request.bead}'\n`);
+        return ExitCode.Findings;
+      }
+      request.extraNotices = beadNotices(await beadReferences(project, bead), bead.id);
     }
     if (values["spec"] !== undefined) request.spec = (values["spec"] as string).replace(/^§?spec:/, "");
     const hook = values["file"] !== undefined || values["search-output"] !== undefined;

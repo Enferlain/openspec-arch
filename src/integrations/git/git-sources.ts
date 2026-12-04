@@ -247,3 +247,13 @@ export function changedPaths(root: string, since: string, snapshot: { kind: "wor
   }
   return [...new Set(paths)].sort();
 }
+
+/** The last commit on HEAD made before a time (ISO 8601), or undefined when there is none. */
+export function commitBefore(root: string, time: string): string | undefined {
+  try {
+    const out = git(root, ["rev-list", "-1", `--before=${time}`, "HEAD"]).toString("utf8").trim();
+    return out === "" ? undefined : out;
+  } catch {
+    return undefined;
+  }
+}

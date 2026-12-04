@@ -24,6 +24,8 @@ export interface TestRepo {
   commitFiles(files: Record<string, string>, message?: string): string;
   /** Run git with the isolated environment; returns trimmed stdout. */
   git(...args: string[]): string;
+  /** Set the author and committer date of later commits (ISO 8601); 2026-01-01 by default. */
+  setDate(iso: string): void;
   /** Remove the repository directory. */
   dispose(): void;
 }
@@ -36,7 +38,7 @@ export interface TestRepo {
 const withoutGitVariables = (): NodeJS.ProcessEnv =>
   Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")));
 
-const isolatedEnv = (): NodeJS.ProcessEnv => ({
+const isolatedEnv = (date = "2026-01-01T00:00:00Z"): NodeJS.ProcessEnv => ({
   ...withoutGitVariables(),
   GIT_CONFIG_GLOBAL: "/dev/null",
   GIT_CONFIG_NOSYSTEM: "1",
@@ -44,16 +46,17 @@ const isolatedEnv = (): NodeJS.ProcessEnv => ({
   GIT_AUTHOR_EMAIL: "test@example.invalid",
   GIT_COMMITTER_NAME: "Test",
   GIT_COMMITTER_EMAIL: "test@example.invalid",
-  GIT_AUTHOR_DATE: "2026-01-01T00:00:00Z",
-  GIT_COMMITTER_DATE: "2026-01-01T00:00:00Z",
+  GIT_AUTHOR_DATE: date,
+  GIT_COMMITTER_DATE: date,
 });
 
 export function createTestRepo(files: Record<string, string> = {}): TestRepo {
   const root = mkdtempSync(join(tmpdir(), "openspec-arch-test-"));
   // The environment is built per call, so a test that changes PATH (e.g. to
   // put a stub on it for a Git hook) is seen by later Git commands.
+  let date: string | undefined;
   const git = (...args: string[]): string =>
-    execFileSync("git", args, { cwd: root, env: isolatedEnv(), encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+    execFileSync("git", args, { cwd: root, env: isolatedEnv(date), encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 
   git("init", "--quiet", "--initial-branch=main");
   git("config", "commit.gpgsign", "false");
@@ -81,6 +84,7 @@ export function createTestRepo(files: Record<string, string> = {}): TestRepo {
       return repo.commit(message);
     },
     git,
+    setDate: (iso) => void (date = iso),
     dispose: () => rmSync(root, { recursive: true, force: true }),
   };
 

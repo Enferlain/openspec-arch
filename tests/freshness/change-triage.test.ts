@@ -1,13 +1,20 @@
 /** Principles reworded inside a change: the change's own triage, carried over on acceptance. */
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { main } from "../../src/cli/index.js";
 import { withAcceptance } from "../helpers/acceptance.js";
 import { createTestRepo, type TestRepo } from "../helpers/git-repo.js";
+import { createStubBd, type StubBd } from "../helpers/stub-bd.js";
 
 let repo: TestRepo;
-afterEach(() => repo?.dispose());
+// Beads don't matter here; the stub answers at once where bd takes a second to find no workspace.
+let bd: StubBd;
+beforeEach(() => void (bd = createStubBd()));
+afterEach(() => {
+  repo?.dispose();
+  bd.dispose();
+});
 
 const doc = (id: string, holds: string) => `---\nid: ${id}\n---\n# ${id}\n\n## What holds\n\n${holds}\n`;
 const FILES = {
@@ -27,7 +34,7 @@ async function cli(args: string[], interactive = false) {
     stdout: { write: (t) => void (out += t) },
     stderr: { write: (t) => void (err += t) },
     cwd: repo.root,
-    env: { ...process.env, OPENSPEC_ARCH_REVIEWER: "agent:test" },
+    env: bd.env({ ...process.env, OPENSPEC_ARCH_REVIEWER: "agent:test" }),
     interactive,
     ask: async () => "y",
   });

@@ -46,7 +46,7 @@ Other targets:
 |---|---|
 | `<id>…`, `--ids <id>,<id>` | Those IDs (or `spec:` references) |
 | `--change <c>` (alone) | The IDs the change's overlays declare, and those its open tasks cite |
-| `--bead <id>` | What the bead's description cites (beads are read live) |
+| `--bead <id>` | What the bead's description cites (beads are read live), with a notice for each reference changed since the bead's baseline (see [maintenance](maintenance.md#bead-baselines)) |
 | `--spec <capability>` | The capability's requirements, and the architecture citing them |
 | `--file <path> --lines <from>:<to>` | The sections a read covered: their governing text and their ancestors' |
 | `--search-output <file\|->` | The IDs hit by `grep -n`-style output (`path:line:` prefixes, and `path-line-` context lines) |

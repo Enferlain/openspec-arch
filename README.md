@@ -10,7 +10,7 @@ OpenSpec keeps the change lifecycle and the specs. Beads keeps the work.
 
 ## Status
 
-Under construction: task groups 1–10 of 13 are implemented (54 of 69 tasks),
+Under construction: task groups 1–11 of 13 are implemented (60 of 69 tasks),
 tracked in the OpenSpec change
 [`build-openspec-arch`](openspec/changes/build-openspec-arch/). It isn't
 published yet.
@@ -24,10 +24,11 @@ Working now:
 | `openspec-arch context <id>…` | The governing text work depends on, within a budget, listing anything mandatory left out; also for a change, a bead, a spec, a file range or search output |
 | `openspec-arch use <c>` / `session <id> --compacted` | A session's active change; forget what it was shown |
 | `openspec-arch validate` | Checks architecture, references, specs and review records, on the working tree, the staged snapshot (`--staged`) or a commit (`--ci`); scoped by `--area` or `--since`; `--fix` rewrites citations of renamed IDs |
-| `openspec-arch impact <id>` | Everything that cites an ID or `spec:` reference; `--diff` shows what governing changes since a revision affect |
+| `openspec-arch impact <id>` | Everything that cites an ID or `spec:` reference; `--diff` shows what governing changes since a revision affect, ending with candidates from a code-evidence provider (Codebase Memory) or a note that none is available |
 | `openspec-arch status` | Open obligations: unaccepted text, overlays needing a rebase, unseen editorial entries, reviews and triage |
-| `openspec-arch review <consumer>` | Shows a consumer's governing dependencies, and what changed, and records a review |
+| `openspec-arch review <consumer>` | Shows a consumer's governing dependencies, and what changed, and records a review; `--bead <id>` records that a bead was reconciled with what it cites |
 | `openspec-arch triage <principle>` | Records which consumers a changed principle affects |
+| `openspec-arch maintain` | Lists the beads findings would become (`--apply` writes them through bd, one bead per finding); `--package <area>` prepares a review package for an agent, `--report` records its findings as proposals |
 | `openspec-arch overlay <id> --change <c>` | Starts a change's proposal from the accepted document, recording its base; `--rebase` updates the base |
 | `openspec-arch accept <id>…` | Accepts proposed (`--change`) or edited governing text, at an interactive terminal only, as one transaction |
 | `openspec-arch editorial <id>` / `seen` | Records a rewording that keeps the meaning; the maintainer marks entries seen |
@@ -38,7 +39,7 @@ Working now:
 | `openspec-arch generate` | Rebuilds architecture blocks generated into instruction files |
 | `openspec-arch git-hooks install` | Adds a pre-commit block that validates the staged snapshot |
 
-Not yet: maintenance providers and migration. Only the Claude Code adapter is
+Not yet: migration. Only the Claude Code adapter is
 built; `docs/adapters/` maps the others (Codex, OpenCode, OMP, Hermes,
 Antigravity) onto their hook systems. OpenSpec has no lifecycle actions yet, so
 the archive check runs from the skills.
@@ -52,6 +53,7 @@ the archive check runs from the skills.
 - [Acceptance](docs/acceptance.md): authority, overlays, `accept`, editorial entries, `mv`, the archive check
 - [Context](docs/context.md): `prime`, `index`, `search`, `context`, budgets, sessions
 - [OpenSpec integration](docs/openspec.md): setup, the `arch` schema, the workflow, agent guidance, generated blocks
+- [Maintenance](docs/maintenance.md): findings to beads, bead baselines, review packages, code evidence
 - [Adapters](docs/adapters/claude-code.md): Claude Code (built, with captured hook payloads), and [Codex](docs/adapters/codex.md), [OpenCode](docs/adapters/opencode.md), [OMP](docs/adapters/omp.md), [Hermes](docs/adapters/hermes.md), [Antigravity](docs/adapters/antigravity.md)
 
 The design is in the [proposal](docs/proposal/openspec-arch-proposal.md) and

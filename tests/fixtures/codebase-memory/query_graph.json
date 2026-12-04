@@ -1,0 +1,33 @@
+{
+  "columns": [
+    "s.file_path",
+    "s.name",
+    "s.start_line",
+    "f.qualified_name",
+    "f.label",
+    "f.file_path"
+  ],
+  "rows": [
+    [
+      "docs/notes.md",
+      "Swap",
+      "3",
+      "openspec-arch-fixture-cbm.src.run.py.__file__",
+      "File",
+      "src/run.py"
+    ],
+    [
+      "docs/notes.md",
+      "Swap",
+      "3",
+      "openspec-arch-fixture-cbm.src.run.swap",
+      "Function",
+      "src/run.py"
+    ]
+  ],
+  "returned": 2,
+  "total": 2,
+  "total_relation": "eq",
+  "has_more": false,
+  "truncated": false
+}

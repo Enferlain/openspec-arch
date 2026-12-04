@@ -1,0 +1,75 @@
+{
+  "test_impact": {
+    "decision": "nothing",
+    "experimental": true,
+    "lanes": null,
+    "receipt": {
+      "base": "01198f784bb76fffa6c237a6db0588425eb52722",
+      "config_sha256": "f79ea6058b0b9bc5faea14c64282c1dece1b88816fbcbbd021dd88e611078c93",
+      "coverage": {
+        "applicability": {
+          "artifact_commit": null,
+          "certificate_sha256": null,
+          "head": null,
+          "kind": null,
+          "merge_base": null,
+          "profile": null,
+          "rejection_reasons": [],
+          "state": "unavailable",
+          "version": null
+        },
+        "artifact": null,
+        "commit": null,
+        "compatibility_sha256": null,
+        "format": null,
+        "graph_sha256": null,
+        "identities_sha256": null,
+        "identity_kind": null,
+        "image_sha256": null,
+        "metadata_sha256": null,
+        "oldest_observation_at": null,
+        "rejection_reasons": [],
+        "state": "unavailable",
+        "tests_sha256": null
+      },
+      "decision_sha256": "d3ccbc86ed12abdee802fe79589b735bec0f86a58791eb389143af2383179f83",
+      "diff_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "graph": {
+        "commit": null,
+        "generation": null,
+        "rejection_reasons": [],
+        "sha256": null,
+        "state": "unavailable"
+      },
+      "head": "01198f784bb76fffa6c237a6db0588425eb52722",
+      "merge_base": "01198f784bb76fffa6c237a6db0588425eb52722",
+      "name_status_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "object_format": "sha1",
+      "policy_sha256": "f79ea6058b0b9bc5faea14c64282c1dece1b88816fbcbbd021dd88e611078c93",
+      "traversal": {
+        "default_edges": [
+          "ASYNC_CALLS",
+          "CALLS",
+          "CALL_REFERENCE",
+          "READS",
+          "USAGE"
+        ],
+        "direction": "inbound",
+        "extensions": [],
+        "fixpoint": true,
+        "follow_routes": true,
+        "include_low_confidence": true,
+        "lift": false
+      }
+    },
+    "run_all_reasons": [],
+    "schema": "cbm.test_impact.v0",
+    "totals": {
+      "lanes": null,
+      "runnable_lanes": 0,
+      "suites": 0,
+      "tests": 0
+    },
+    "warnings": []
+  }
+}

@@ -36,6 +36,8 @@ export interface ContextRequest {
   budget?: number;
   /** Governing text already shown in the session, by ID, at a fingerprint; omitted again unless it changed. */
   shown?: Map<string, string>;
+  /** Notices computed by the caller from live data (a bead's baselines), placed before the computed ones. */
+  extraNotices?: Notice[];
 }
 
 export type Role = "target" | "principle" | "ancestor" | "dependency" | "full";
@@ -58,7 +60,7 @@ export interface ContextItem {
 }
 
 export interface Notice {
-  type: "unaccepted" | "suspect" | "escalated" | "triage" | "rebase" | "proposed-elsewhere";
+  type: "unaccepted" | "suspect" | "escalated" | "triage" | "rebase" | "proposed-elsewhere" | "bead-baseline";
   message: string;
   command: string;
 }
@@ -439,7 +441,7 @@ export function assembleContext(project: Project, request: ContextRequest): Cont
 
   // 2. Notices about everything in the closure.
   const shownIds = new Set(mandatory.map((m) => m.id));
-  const notices = noticesFor(a, shownIds, resolved.subject);
+  const notices = [...(request.extraNotices ?? []), ...noticesFor(a, shownIds, resolved.subject)];
   let noticeTokens = estimateTokens(notices.map(renderNotice).join("\n"));
   let collapsed: ContextResult["collapsed"];
   if (noticeTokens > limit * NOTICE_SHARE) {

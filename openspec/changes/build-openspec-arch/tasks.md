@@ -86,12 +86,12 @@
 
 ## 11. Maintenance and code evidence
 
-- [ ] 11.1 Implement `maintain` dry run and apply, the finding-to-bead metadata key, update-not-duplicate behavior and the finding-handling table; verify repeated-maintenance, new-revision and broken-reference-blocks scenarios against a stub `bd` (finding identity stored in bead metadata)
-- [ ] 11.2 Implement principle triage beads, `review --bead` writing per-reference baselines to bead metadata, the creation-time fallback baseline, and closed-bead impact reporting; verify the principle-triaged, progress-update-does-not-reset, bead-reviewed, cited-contract-changed and closed-bead scenarios
-- [ ] 11.3 Implement `maintain --package` review packages and recording of agent findings as proposals; verify package-for-area and agent-reports-contradiction scenarios
-- [ ] 11.4 Implement the provider interface, degraded-coverage reporting and candidate labelling; verify provider-absent, unsupported-question and stale-index scenarios with a stub provider
-- [ ] 11.5 Implement the Codebase Memory provider over its CLI, verified against the installed `codebase-memory` version on a fixture project
-- [ ] 11.6 Document maintenance and providers in `docs/maintenance.md`; verify its examples against a fixture
+- [x] 11.1 Implement `maintain` dry run and apply, the finding-to-bead metadata key, update-not-duplicate behavior and the finding-handling table; verify repeated-maintenance, new-revision and broken-reference-blocks scenarios against a stub `bd` (finding identity stored in bead metadata)
+- [x] 11.2 Implement principle triage beads, `review --bead` writing per-reference baselines to bead metadata, the creation-time fallback baseline, and closed-bead impact reporting; verify the principle-triaged, progress-update-does-not-reset, bead-reviewed, cited-contract-changed and closed-bead scenarios
+- [x] 11.3 Implement `maintain --package` review packages and recording of agent findings as proposals; verify package-for-area and agent-reports-contradiction scenarios
+- [x] 11.4 Implement the provider interface, degraded-coverage reporting and candidate labelling; verify provider-absent, unsupported-question and stale-index scenarios with a stub provider
+- [x] 11.5 Implement the Codebase Memory provider over its CLI, verified against the installed `codebase-memory` version on a fixture project
+- [x] 11.6 Document maintenance and providers in `docs/maintenance.md`; verify its examples against a fixture
 
 ## 12. Migration
 
