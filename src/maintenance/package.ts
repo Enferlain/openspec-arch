@@ -8,6 +8,7 @@
 import { assembleContext, renderContext } from "../context/index.js";
 import { computeFreshness } from "../freshness/index.js";
 import { presentReview } from "../freshness/review.js";
+import { ancestorsOf } from "../documents/tree.js";
 import type { Project } from "../model/project.js";
 import { resolveId } from "../references/index.js";
 import { estimateTokens } from "../validation/index.js";
@@ -45,10 +46,13 @@ const INSTRUCTIONS = (subject: string): string[] => [
   `Types: ${REPORTED_TYPES.join(", ")}. Findings are recorded as proposals: they change no architecture and block no work until a maintainer acts on them. Report nothing if you find nothing.`,
 ];
 
-/** The IDs of an area: a unit and every unit below it, in the accepted view. */
+/**
+ * The IDs of an area: a unit and every unit it contains, in the accepted view, by the document tree (sections
+ * in their documents, documents under their area's index.md), never by dotted names.
+ */
 function areaIds(project: Project, id: string): string[] {
-  const units = project.views.get().set.units;
-  return [...units.keys()].filter((u) => u === id || u.startsWith(`${id}.`)).sort();
+  const set = project.views.get().set;
+  return [...set.units.keys()].filter((u) => u === id || ancestorsOf(set, u).includes(id)).sort();
 }
 
 export function buildPackage(project: Project, target: string, options: { budget?: number } = {}): PackageResult {

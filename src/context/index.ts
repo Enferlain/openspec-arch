@@ -265,9 +265,12 @@ function resolveTargets(a: Assembly, request: ContextRequest): Resolved {
   }
   if (request.bead !== undefined) {
     const cited = project.references.relationships.filter((r) => r.source.kind === "bead" && r.source.id === request.bead);
+    // Resolved in the view: a change's proposed IDs and requirements count when context is for that change.
     for (const r of cited) {
-      if (r.resolved !== undefined) add(r.resolved);
-      else notFound.push(r.target.kind === "id" ? r.target.id : `spec:${r.target.ref}`);
+      const raw = r.target.kind === "id" ? r.target.id : `spec:${r.target.ref}`;
+      const id = change === undefined ? r.resolved : resolveOne(raw);
+      if (id !== undefined) add(id);
+      else if (!notFound.includes(raw)) notFound.push(raw);
     }
     return { subject: `bead ${request.bead}`, targets, notFound, hook: false, search: false, explicit: false, more: 0 };
   }

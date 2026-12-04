@@ -7,7 +7,7 @@
  * (`openspec_arch.finding`) maps a finding to its bead, so running again
  * updates rather than duplicates; a closed bead is never reopened.
  */
-import { addDependency, createBead, isClosed, META, metaString, updateBead, type Bead, type BeadsOptions } from "../integrations/beads/index.js";
+import { addDependency, createBead, isClosed, META, metaString, showBead, updateBead, type Bead, type BeadsOptions } from "../integrations/beads/index.js";
 import type { Finding } from "./findings.js";
 
 export * from "./baselines.js";
@@ -15,8 +15,11 @@ export * from "./findings.js";
 export * from "./reported.js";
 
 export type PlanAction =
-  /** No bead has this finding: create one. */
-  | { kind: "create"; finding: Finding }
+  /**
+   * No open bead has this finding: create one. For a blocking finding whose bead was closed while it still
+   * holds, this is a successor (`supersedes`): closing a repair bead never waives what it blocks.
+   */
+  | { kind: "create"; finding: Finding; supersedes?: string }
   /** An open bead has it at an older revision: update its generated text and revision. */
   | { kind: "update"; finding: Finding; bead: string; description: string }
   /** An open bead has it at this revision. */
@@ -48,6 +51,10 @@ export function planMaintenance(findings: Finding[], beads: Bead[]): Maintenance
       continue;
     }
     const closed = existing.find((b) => metaString(b, META.revision) === f.revision);
+    if (closed !== undefined && f.action === "block") {
+      actions.push({ kind: "create", finding: f, supersedes: closed.id, dependencies: f.blocks });
+      continue;
+    }
     if (closed !== undefined) {
       actions.push({ kind: "closed", finding: f, bead: closed.id, dependencies: [] });
       continue;
@@ -76,7 +83,8 @@ const metadataOf = (f: Finding): Record<string, string> => ({ [META.finding]: f.
 /** Markers around the text maintenance generates in a bead's description; an update replaces only what is between them. */
 export const GENERATED_START = "<!-- openspec-arch: generated from the finding; replaced when it changes -->";
 export const GENERATED_END = "<!-- openspec-arch: end of generated text -->";
-const generated = (f: Finding): string => `${GENERATED_START}\n${f.description}\n${GENERATED_END}`;
+const generated = (f: Finding, supersedes?: string): string =>
+  `${GENERATED_START}\n${f.description}${supersedes === undefined ? "" : `\n\nSucceeds ${supersedes}, which was closed while this still held; the work it blocks stays blocked.`}\n${GENERATED_END}`;
 
 /** The description with its generated part replaced, keeping everything a person or agent added around it. */
 export function updatedDescription(current: string, f: Finding): string {
@@ -93,7 +101,7 @@ export async function applyMaintenance(plan: MaintenancePlan, options: BeadsOpti
   for (const a of plan.actions) {
     let bead: string | undefined;
     if (a.kind === "create") {
-      const r = await createBead(options, { title: a.finding.title, description: generated(a.finding), type: a.finding.type, priority: a.finding.priority, metadata: metadataOf(a.finding) });
+      const r = await createBead(options, { title: a.finding.title, description: generated(a.finding, a.supersedes), type: a.finding.type, priority: a.finding.priority, metadata: metadataOf(a.finding) });
       if (!r.ok) {
         outcome.failures.push({ identity: a.finding.identity, reason: r.reason });
         continue;
@@ -101,8 +109,12 @@ export async function applyMaintenance(plan: MaintenancePlan, options: BeadsOpti
       bead = r.value;
       outcome.created.push({ bead, identity: a.finding.identity });
     } else if (a.kind === "update") {
-      // The title is left alone: it may have been edited, and a finding's title doesn't change with its revision.
-      const r = await updateBead(options, a.bead, { description: updatedDescription(a.description, a.finding), metadata: metadataOf(a.finding) });
+      // Read the bead again just before writing, so an edit made since the plan was read is kept. The title is
+      // left alone: it may have been edited, and a finding's title doesn't change with its revision.
+      const fresh = await showBead(options, a.bead);
+      if (fresh.ok && isClosed(fresh.value)) continue;
+      const description = fresh.ok ? fresh.value.description : a.description;
+      const r = await updateBead(options, a.bead, { description: updatedDescription(description, a.finding), metadata: metadataOf(a.finding) });
       if (!r.ok) {
         outcome.failures.push({ identity: a.finding.identity, reason: r.reason });
         continue;

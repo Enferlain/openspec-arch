@@ -58,11 +58,13 @@ written or last reconciled (`bead-baseline`). Read the diff it gives, update the
 fits, then record it:
 
 ```sh
-openspec-arch review --bead <id>
+openspec-arch review --bead <id>       # what it cites, against its baselines, with the current text and a token
 ```
 
-Updating a bead's status or notes never counts as reconciling it. `review --bead` writes to the bead's
-metadata, so run it only after you checked the bead against the diff.
+Check the bead against the text shown, then record with the command it prints (`--expect <token>`); if the
+text changed in between, recording is refused and you look again. Add `--change <c>` when the bead works on a
+change's proposed text. Updating a bead's status or notes never counts as reconciling it, and nothing can be
+recorded while the bead cites something that doesn't resolve.
 
 ## Findings to beads
 
@@ -70,7 +72,7 @@ metadata, so run it only after you checked the bead against the diff.
 openspec-arch maintain            # dry run: what it would create or update
 ```
 
-It needs bd. Show the user the dry run. `openspec-arch maintain --apply` writes the beads (one per finding; running it
+It needs bd. Show the user the dry run. `openspec-arch maintain --apply` (with `--apply` first, so harnesses can ask for it) writes the beads (one per finding; running it
 again updates them), so run it only when the user asks for it or the project's instructions say to.
 
 ## Review an area for deeper problems

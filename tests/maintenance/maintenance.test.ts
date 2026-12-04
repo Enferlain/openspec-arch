@@ -171,7 +171,12 @@ describe("11.2 principle triage and bead baselines", () => {
     await setup();
     bd.seed([{ id: "x-12", title: "Swap", description: "Implements §runstate.publication." }]);
     editPublication("A two-phase swap installs the next generation.");
-    const reviewed = await cli(["review", "--bead", "x-12"]);
+    const shown = await cli(["review", "--bead", "x-12"]);
+    expect(shown.out).toContain("changed     runstate.publication (its governing text changed since the bead was created)");
+    expect(shown.out).toContain("- A two-phase swap installs the next generation.");
+    expect(bd.bead("x-12").metadata?.["openspec_arch.reviewed"]).toBeUndefined();
+    const token = (JSON.parse((await cli(["review", "--bead", "x-12", "--json"])).out) as { token: string }).token;
+    const reviewed = await cli(["review", "--bead", "x-12", "--expect", token]);
     expect(reviewed.code, reviewed.err).toBe(0);
     expect(reviewed.out).toContain("runstate.publication (was changed:");
     expect(JSON.parse(bd.bead("x-12").metadata?.["openspec_arch.reviewed"] as string)).toMatchObject({ normalizer: 1, refs: { "runstate.publication": expect.stringMatching(/^sha256:/) } });

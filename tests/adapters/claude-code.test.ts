@@ -166,7 +166,7 @@ describe("10.3 init --adapter claude-code", () => {
     expect((await run(["init", "--adapter", "claude-code"])).code).toBe(0);
     const settings = JSON.parse(repo.read(".claude/settings.json")) as typeof existing & { hooks: Record<string, { matcher?: string; hooks: { command: string; timeout?: number }[] }[]> };
     expect(settings.model).toBe("opus");
-    expect(settings.permissions).toEqual({ allow: ["Bash(git status)"], ask: ["Bash(rm:*)", "Bash(openspec-arch accept:*)"] });
+    expect(settings.permissions).toEqual({ allow: ["Bash(git status)"], ask: ["Bash(rm:*)", "Bash(openspec-arch accept:*)", "Bash(openspec-arch maintain --apply:*)"] });
     expect(settings.hooks["SessionStart"]).toEqual([
       { hooks: [{ type: "command", command: "bd prime" }] },
       { hooks: [{ type: "command", command: "openspec-arch hook claude-code SessionStart", timeout: 30 }] },

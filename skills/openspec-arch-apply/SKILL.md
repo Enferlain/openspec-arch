@@ -28,7 +28,7 @@ For each pending task, take the IDs and requirements it cites (`§id`, `§spec:�
 openspec-arch context <cited IDs> --change <name>
 ```
 
-(or `openspec-arch context --bead <id>` when the work is tracked in a bead). This is the governing text the
+(or `openspec-arch context --bead <id> --change <name>` when the work is tracked in a bead). This is the governing text the
 task must respect: as the change proposes it, with the principles, ancestors and dependencies.
 
 - If anything is listed under `Omitted (mandatory)` (exit code 3), fetch it with the command shown before
@@ -46,6 +46,17 @@ leave it for the maintainer to accept.
 
 Tasks can be applied while the change's overlays are still proposals; the maintainer accepts them before the
 change is archived.
+
+When the work is tracked in a bead, before closing it record what you implemented against:
+
+```sh
+openspec-arch review --bead <id> --change <name>     # shows the cited text, with a token
+```
+
+Check that the work matches the text shown, then run the command it prints (with `--expect <token>`). That
+becomes the bead's baseline, so later changes to that text show up as impact; without it, the text from
+before the bead was created stays the baseline. It is refused while the bead cites something that doesn't
+resolve.
 
 ## 4. Archiving
 

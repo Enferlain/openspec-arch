@@ -1,13 +1,16 @@
 /**
  * `openspec-arch init --adapter claude-code` (design D11; spec:
  * harness-adapters, accept permission rule): the adapter's hooks and a
- * permission rule that makes `openspec-arch accept` ask the user, merged into
+ * permission rules that make `openspec-arch accept` and `openspec-arch maintain --apply` ask the user, merged into
  * `.claude/settings.json`. Every other hook and setting is kept; our own
  * entries are recognized by their command and replaced, never duplicated.
  */
 export const SETTINGS_PATH = ".claude/settings.json";
 export const HOOK_COMMAND = "openspec-arch hook claude-code";
 export const ACCEPT_RULE = "Bash(openspec-arch accept:*)";
+/** Maintenance writes beads and dependencies; the dry run is the default, so applying asks. */
+export const MAINTAIN_APPLY_RULE = "Bash(openspec-arch maintain --apply:*)";
+const ASK_RULES = [ACCEPT_RULE, MAINTAIN_APPLY_RULE];
 /** Seconds Claude Code waits for a hook before giving up on it. */
 export const HOOK_TIMEOUT_S = 30;
 
@@ -59,7 +62,8 @@ export function mergeClaudeSettings(text: string | undefined): { text: string } 
   if (typeof permissions !== "object" || Array.isArray(permissions)) return { refused: "its 'permissions' is not an object" };
   const ask = permissions["ask"] ?? [];
   if (!Array.isArray(ask)) return { refused: "its 'permissions.ask' is not a list" };
-  if (!ask.includes(ACCEPT_RULE)) permissions["ask"] = [...ask, ACCEPT_RULE];
+  const missing = ASK_RULES.filter((rule) => !ask.includes(rule));
+  if (missing.length > 0) permissions["ask"] = [...ask, ...missing];
   settings["permissions"] = permissions;
   return { text: `${JSON.stringify(settings, null, 2)}\n` };
 }

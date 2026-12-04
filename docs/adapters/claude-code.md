@@ -14,7 +14,7 @@ adds to `.claude/settings.json`, keeping every other hook and setting:
 | `PostToolUse` | `Read\|Grep\|Bash` | context for reads of architecture files; search context from `path:line:` output; after `bd create`/`bd update`, cited IDs that don't resolve |
 | `PreToolUse` | `Bash` | a `bd create`/`bd update` citing governing text the session hasn't seen is blocked once with that text |
 
-plus `"permissions": {"ask": ["Bash(openspec-arch accept:*)"]}`, and the skills in `.claude/skills/`. Each hook has a 30-second limit in Claude Code. The adapter also gives up after 10 seconds of waiting (for loading the project); work already running past that is bounded by Claude Code's limit.
+plus `"permissions": {"ask": ["Bash(openspec-arch accept:*)", "Bash(openspec-arch maintain --apply:*)"]}` (a rule matches the command's start, so `maintain --apply` asks when `--apply` comes first, as the skills write it), and the skills in `.claude/skills/`. Each hook has a 30-second limit in Claude Code. The adapter also gives up after 10 seconds of waiting (for loading the project); work already running past that is bounded by Claude Code's limit.
 
 ## Behaviors
 
@@ -27,6 +27,7 @@ plus `"permissions": {"ask": ["Bash(openspec-arch accept:*)"]}`, and the skills 
 | Bead write, before | `PreToolUse` `Bash` running `bd create`/`bd update` that cites IDs: if their governing text wasn't shown in the session at its current fingerprint, the call is denied once with the text as the reason; the retry runs. A command counts when one of its simple commands starts with `bd` and its subcommand, after any global flags, is `create` or `update`; one that only mentions it (in `echo`, `grep`, a commit message) doesn't. Without a session ID there's nothing to remember the block by, so the write isn't blocked and the text comes after it |
 | Bead write, after | `PostToolUse` of the same command: cited IDs that don't resolve. With `hooks: {beadWrites: after}` in `openspec/arch.yaml`, nothing is blocked and the text is added here instead |
 | Acceptance permission | `permissions.ask` rule for `openspec-arch accept`, on top of its terminal requirement |
+| Maintenance permission | `permissions.ask` rule for `openspec-arch maintain --apply`, which writes beads; the dry run needs no permission |
 | Failures | A failure or timeout becomes a note in the agent's context ("architecture context could not be loaded"); before a tool runs, it lets the tool run |
 | Active change | A path inside `openspec/changes/<c>/`, else the session's `openspec-arch use` selection, else none (accepted text, with notices of changes proposing revisions) |
 

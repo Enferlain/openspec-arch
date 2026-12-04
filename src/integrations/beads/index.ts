@@ -153,6 +153,16 @@ export function createBead(options: BeadsOptions, bead: NewBead): Promise<WriteR
   });
 }
 
+/** `bd show <id> --json`: one bead as it is now. */
+export function showBead(options: BeadsOptions, id: string): Promise<WriteResult<Bead>> {
+  return write(options, ["show", id, "--json"], (stdout) => {
+    const data: unknown = JSON.parse(stdout);
+    const bead = parseBead(Array.isArray(data) ? data[0] : data);
+    if (bead === undefined) throw new Error(`bd show ${id} --json did not return a bead`);
+    return bead;
+  });
+}
+
 /** `bd update <id>` with any of a new title, description and metadata keys (other keys are kept). */
 export function updateBead(options: BeadsOptions, id: string, change: { title?: string; description?: string; metadata?: Record<string, string> }): Promise<WriteResult> {
   const args = ["update", id];

@@ -8,7 +8,7 @@ Detecting is read-only everywhere. Only `openspec-arch maintain --apply` writes 
 
 ```sh
 openspec-arch maintain            # dry run: the beads it would create or update
-openspec-arch maintain --apply    # write them through bd
+openspec-arch maintain --apply    # write them through bd (Claude Code asks first, with the adapter)
 ```
 
 A dry run on a project where `runstate.publication`'s governing text changed after `runstate.restoration` was reviewed against it, and a closed bead cites it:
@@ -45,9 +45,9 @@ Each kind of finding has one action:
 | `openspec_arch.revision` | Its revision: changes when the finding's substance does (the dependency changed again) |
 | `openspec_arch.reviewed` | For `review --bead`: what the bead was reconciled against (below) |
 
-The keys use `openspec_arch`, not `openspec-arch`, because bd accepts only letters, digits, `_`, `.` and `/` in a key. A finding whose open bead has the same revision is `unchanged`. A new revision updates the bead (`update`): only the text between the `<!-- openspec-arch: generated … -->` markers in its description and the revision change, so notes added around them and an edited title are kept. A closed bead is never reopened: if only a closed bead has the finding at the same revision, it's listed as `closed`, and a new revision gets a new bead. An open maintenance bead whose finding no longer holds is listed under "Open maintenance beads whose finding no longer holds"; maintenance doesn't close it. When a finding blocks work, the dry run says which beads `would` be made to depend on its bead (`made`, after `--apply`).
+The keys use `openspec_arch`, not `openspec-arch`, because bd accepts only letters, digits, `_`, `.` and `/` in a key. A finding whose open bead has the same revision is `unchanged`. A new revision updates the bead (`update`): only the text between the `<!-- openspec-arch: generated … -->` markers in its description and the revision change, so notes added around them and an edited title are kept. A closed bead is never reopened: if only a closed bead has the finding at the same revision, it's listed as `closed`, and a new revision gets a new bead. A blocking finding (`broken`, `conflict`) is the exception: closing its bead doesn't make the problem go away, so while it holds, a successor bead is created (`succeeds <closed bead>`) and the work it blocks depends on that. An open maintenance bead whose finding no longer holds is listed under "Open maintenance beads whose finding no longer holds"; maintenance doesn't close it. When a finding blocks work, the dry run says which beads `would` be made to depend on its bead (`made`, after `--apply`).
 
-Maintenance beads cite the sections they're about, so they show up among a section's citing beads (in `impact` and packages), but never as work a finding blocks or as closed-bead impact. `--apply` reports each bd write that failed (`Failed: …`) and exits 1; the rest are still written. `--json` gives the plan (and, applied, what was written).
+Maintenance beads cite the sections they're about, so they show up among a section's citing beads (in `impact` and packages), but never as work a finding blocks or as closed-bead impact. `--apply` reports each bd write that failed (`Failed: …`) and exits 1; the rest are still written. `--json` gives the plan (and, applied, what was written). `--apply` holds the project lock from reading the beads to the last write, so two runs at once can't each create a bead for the same finding, and each update re-reads the bead just before writing it.
 
 Maintenance needs bd (`maintain` refuses without it, exit 1) and covers accepted architecture; a change's own obligations are its archive check's. `--apply`, `--package` and `--report` can't be combined.
 
@@ -64,13 +64,18 @@ A bead cites architecture (`Implements §runstate.publication.`). If that govern
   bead-baseline      'runstate.publication' changed since bead x-12 was written: its governing text changed since the bead was created → git diff 4a29b969b946 -- openspec/architecture/runstate.md; then openspec-arch review --bead x-12
 ```
 
-After checking the bead against the current text (and updating it if needed):
+To reconcile a bead with what it cites:
 
 ```sh
 openspec-arch review --bead x-12
+openspec-arch review --bead x-12 --expect <token>
 ```
 
-records every cited reference at its current fingerprint (entries for references it no longer cites are kept), so the bead is current until that text changes again. It's a write to the bead's metadata, so run it after checking. It refuses (exit 1) when bd can't be read, the bead doesn't exist, or it cites nothing that resolves; `context --bead` refuses a bead bd doesn't have. A closed bead whose cited text changed stays closed and appears in an `impact` finding.
+The first shows each cited reference against its baseline, with its current governing text and a token. After checking the bead against that text (and updating it if needed), the second records every cited reference at its current fingerprint (entries for references it no longer cites are kept), so the bead is current until that text changes again. If anything it cites changed in between, the token no longer matches and recording is refused. Recording is also refused while the bead cites something that doesn't resolve, since the bead can't be reconciled with text that isn't there; and when bd can't be read, or the bead doesn't exist (`context --bead` refuses a bead bd doesn't have too).
+
+**When work finishes**, record `review --bead` against the text the work implemented before closing the bead. That becomes its baseline, so a later change to that text shows up as impact. Without it, the text from before the bead was created stays the baseline, and a bead that implemented a change to the text it cites will show up as impact once closed. Nothing resets a baseline automatically.
+
+**In a change.** With `--change <c>`, `context --bead` and `review --bead` resolve the bead's citations and fingerprint the governing text in the change's view: its proposed overlays and spec deltas. A review recorded that way notes the change; since fingerprints are of content, it stays current once exactly that text is accepted. A closed bead whose cited text changed stays closed and appears in an `impact` finding.
 
 ## Review packages
 

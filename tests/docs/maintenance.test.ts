@@ -52,6 +52,7 @@ describe("docs/maintenance.md examples", () => {
       "openspec-arch maintain",
       "openspec-arch maintain --apply",
       "openspec-arch review --bead x-12",
+      "openspec-arch review --bead x-12 --expect <token>",
       "openspec-arch maintain --package runstate",
       "openspec-arch maintain --package runstate --budget 8000",
       "openspec-arch maintain --report findings.json",
@@ -68,7 +69,12 @@ describe("docs/maintenance.md examples", () => {
     await fixture();
     writeFileSync(join(repo.root, "findings.json"), fencedBlocks("docs/maintenance.md", "json")[0]!);
     for (const command of sh) {
-      const r = await cli(command.split(" ").slice(1));
+      let args = command.split(" ").slice(1);
+      if (args.includes("<token>")) {
+        const shown = JSON.parse((await cli(["review", "--bead", "x-12", "--json"])).out) as { token: string };
+        args = args.map((a) => (a === "<token>" ? shown.token : a));
+      }
+      const r = await cli(args);
       expect(r.code, `${command}: ${r.err}`).toBe(0);
     }
     expect(bd.beads().filter((b) => b.metadata?.["openspec_arch.finding"] !== undefined).map((b) => b.title)).toEqual([

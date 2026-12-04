@@ -9,7 +9,7 @@ import { ExitCode } from "../exit-codes.js";
 import { emit } from "../output.js";
 import type { Command, Io } from "../types.js";
 import { META, updateBead } from "../../integrations/beads/index.js";
-import { beadReferences, reviewedMetadata } from "../../maintenance/baselines.js";
+import { presentBeadReview, reviewedMetadata } from "../../maintenance/baselines.js";
 
 async function open(io: Io, name: string): Promise<Project | undefined> {
   const root = findProjectRoot(io.cwd);
@@ -64,7 +64,7 @@ function reportResult(io: Io, result: RecordResult, again: string, json: boolean
 }
 
 const REVIEW_USAGE =
-  "openspec-arch review --bead <id> [--json]\n       openspec-arch review <consumer> [--change <c>] [--json]\n       openspec-arch review <consumer> [--change <c>] --outcome <revised|unchanged|deferred|escalated> --reason <text> --expect <token> [--dependency <id>]... [--obligation <bead>]";
+  "openspec-arch review --bead <id> [--change <c>] [--expect <token>] [--json]\n       openspec-arch review <consumer> [--change <c>] [--json]\n       openspec-arch review <consumer> [--change <c>] --outcome <revised|unchanged|deferred|escalated> --reason <text> --expect <token> [--dependency <id>]... [--obligation <bead>]";
 
 /** `openspec-arch review` (spec: architecture-freshness, review operation). */
 export const reviewCommand: Command = {
@@ -94,12 +94,12 @@ export const reviewCommand: Command = {
     }
     const { values, positionals } = parsed;
     if (values.bead !== undefined) {
-      const other = positionals.length > 0 || values.change !== undefined || values.outcome !== undefined || values.reason !== undefined || values.expect !== undefined || values.dependency !== undefined || values.obligation !== undefined;
+      const other = positionals.length > 0 || values.outcome !== undefined || values.reason !== undefined || values.dependency !== undefined || values.obligation !== undefined;
       if (other) {
-        io.stderr.write(`openspec-arch review: --bead takes no consumer or review options\nUsage: ${REVIEW_USAGE}\n`);
+        io.stderr.write(`openspec-arch review: --bead takes only --change, --expect and --json\nUsage: ${REVIEW_USAGE}\n`);
         return ExitCode.Usage;
       }
-      return reviewBead(io, values.bead, values.json === true);
+      return reviewBead(io, values.bead, values.change, values.expect, values.json === true);
     }
     const consumer = positionals[0];
     if (consumer === undefined || positionals.length > 1) {
@@ -184,13 +184,18 @@ export const reviewCommand: Command = {
 };
 
 /**
- * `review --bead <id>`: record that the bead was reconciled with the current
- * governing text of everything it cites (spec: architecture-maintenance, bead
- * review baseline). Writes only the bead's `openspec_arch.reviewed` metadata.
+ * `review --bead <id>`: show what a bead cites, against its baselines, with the current governing text; with
+ * `--expect <token>` from that showing, record that the bead was reconciled with exactly that text (spec:
+ * architecture-maintenance, bead review baseline). Writes only the bead's `openspec_arch.reviewed` metadata,
+ * and refuses while a citation doesn't resolve. With `--change`, against the change's proposed text.
  */
-async function reviewBead(io: Io, id: string, json: boolean): Promise<ExitCode> {
+async function reviewBead(io: Io, id: string, change: string | undefined, expect: string | undefined, json: boolean): Promise<ExitCode> {
   const project = await open(io, "review");
   if (project === undefined) return ExitCode.Usage;
+  if (change !== undefined && !isActiveChange(project, change)) {
+    io.stderr.write(`openspec-arch review: '${change}' is not an active change with architecture overlays or spec deltas\n`);
+    return ExitCode.Usage;
+  }
   if (project.beads.kind !== "ok") {
     io.stderr.write(`openspec-arch review: beads could not be read (${project.beads.reason})\n`);
     return ExitCode.Findings;
@@ -200,21 +205,44 @@ async function reviewBead(io: Io, id: string, json: boolean): Promise<ExitCode> 
     io.stderr.write(`openspec-arch review: no bead '${id}'\n`);
     return ExitCode.Findings;
   }
-  const before = await beadReferences(project, bead);
-  if (before.length === 0) {
-    io.stderr.write(`openspec-arch review: bead ${id} cites no architecture ID or spec reference that resolves; nothing to review\n`);
+  const shown = await presentBeadReview(project, bead, change);
+  if (shown.references.length === 0 && shown.unresolved.length === 0) {
+    io.stderr.write(`openspec-arch review: bead ${id} cites no architecture ID or spec reference; nothing to review\n`);
     return ExitCode.Findings;
   }
-  const metadata = reviewedMetadata(project, bead);
+  const again = `openspec-arch review --bead ${shellArg(id)}${change === undefined ? "" : ` --change ${shellArg(change)}`}`;
+  const blocked = shown.unresolved.length > 0 ? `bead ${id} cites ${shown.unresolved.join(", ")}, which ${shown.unresolved.length === 1 ? "doesn't" : "don't"} resolve${change === undefined ? "" : ` in change '${change}'`}; fix the bead's citations first` : undefined;
+
+  if (expect === undefined) {
+    const lines = [`Bead ${id}${change === undefined ? "" : ` against change ${change}`}: what it cites, against what it was written or last reviewed with.`, ""];
+    for (const r of shown.references) {
+      lines.push(`${r.status.padEnd(11)} ${r.ref}${r.reason === undefined ? "" : ` (${r.reason})`}`);
+      if (r.status === "changed" && r.commit !== undefined) lines.push(`      diff: git diff ${r.commit.slice(0, 12)} -- ${r.path ?? "openspec/specs"}`);
+      if (r.text !== undefined) lines.push("      current text:", ...indent(r.text, "        "));
+    }
+    for (const u of shown.unresolved) lines.push(`unresolved  ${u}`);
+    lines.push("", blocked === undefined ? `Check the bead against the text above, update it if needed, then record: ${again} --expect ${shown.token}` : `Can't record yet: ${blocked}.`);
+    emit(io.stdout, { data: shown, text: lines.join("\n") }, json);
+    return ExitCode.Ok;
+  }
+  if (blocked !== undefined) {
+    io.stderr.write(`Refused: ${blocked}.\n`);
+    return ExitCode.Findings;
+  }
+  if (expect !== shown.token) {
+    io.stderr.write(`Refused: what bead ${id} cites, or its governing text, changed since it was shown. Run '${again}' again and check the current text.\n`);
+    return ExitCode.Findings;
+  }
+  const metadata = reviewedMetadata(project, bead, change);
   const r = await updateBead({ cwd: project.root, env: io.env }, id, { metadata: { [META.reviewed]: JSON.stringify(metadata) } });
   if (!r.ok) {
     io.stderr.write(`openspec-arch review: bd could not update ${id}: ${r.reason}\n`);
     return ExitCode.Findings;
   }
-  const lines = [`Recorded that bead ${id} was reconciled with the current governing text of:`];
-  for (const ref of before) lines.push(`  ${ref.ref}${ref.status === "current" ? "" : ` (was ${ref.status}: ${ref.reason ?? ""})`}`);
+  const lines = [`Recorded that bead ${id} was reconciled with the current governing text${change === undefined ? "" : ` in change ${change}`} of:`];
+  for (const ref of shown.references) lines.push(`  ${ref.ref}${ref.status === "current" ? "" : ` (was ${ref.status}: ${ref.reason ?? ""})`}`);
   lines.push("", "Its references are now current until that text changes again. Other updates to the bead never move this baseline.");
-  emit(io.stdout, { data: { bead: id, references: before.map((b) => b.ref), reviewed: metadata }, text: lines.join("\n") }, json);
+  emit(io.stdout, { data: { bead: id, ...(change === undefined ? {} : { change }), references: shown.references.map((b) => b.ref), reviewed: metadata }, text: lines.join("\n") }, json);
   return ExitCode.Ok;
 }
 

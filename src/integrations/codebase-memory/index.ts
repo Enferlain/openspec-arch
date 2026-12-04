@@ -36,11 +36,13 @@ export class CodebaseMemoryProvider implements Provider {
   private bin: string | undefined;
   private project: Promise<{ name: string; root: string } | undefined> | undefined;
   private changes: Promise<Record<string, unknown>> | undefined;
+  /** Aborts every subprocess still running when the caller gives up (the evidence deadline). */
+  private readonly abort = new AbortController();
 
   constructor(private readonly options: CodebaseMemoryOptions) {}
 
   private async exec(args: string[]): Promise<string> {
-    const { stdout } = await run(this.bin!, args, { cwd: this.options.root, env: this.options.env ?? process.env, timeout: TIMEOUT_MS, maxBuffer: 64 * 1024 * 1024 });
+    const { stdout } = await run(this.bin!, args, { cwd: this.options.root, env: this.options.env ?? process.env, timeout: TIMEOUT_MS, maxBuffer: 64 * 1024 * 1024, signal: this.abort.signal });
     return stdout;
   }
 
@@ -52,6 +54,11 @@ export class CodebaseMemoryProvider implements Provider {
     const o = data as Record<string, unknown>;
     if (typeof o["error"] === "string") throw new Error(`${name}: ${o["error"]}`);
     return o;
+  }
+
+  /** Stop every subprocess still running; later calls fail at once. */
+  cancel(): void {
+    this.abort.abort();
   }
 
   async detect(): Promise<{ available: true; version: string } | { available: false; reason: string }> {
@@ -116,13 +123,15 @@ export class CodebaseMemoryProvider implements Provider {
     const partialText =
       partialCount === 0 ? "" : `${partialCount} files parsed partly or not at all${partialFiles.length === 0 ? "" : ` (${partialFiles.slice(0, 5).join(", ")}${partialFiles.length > 5 ? ", …" : ""})`}`;
     const indexedAt = typeof s["indexed_at"] === "string" ? s["indexed_at"] : undefined;
-    const newest = await newestChange(this.options.root, this.options.env);
-    if (indexedAt !== undefined && newest !== undefined && Date.parse(indexedAt) < newest.time) {
+    // Without the time of the index nothing says it's fresh.
+    if (indexedAt === undefined) return { kind: "ok", value: { state: "unknown", detail: `codebase-memory gives no indexing time${partialText === "" ? "" : `; ${partialText}`}`, scope } };
+    const newest = await newestChange(this.options.root, this.options.env, this.abort.signal);
+    if (newest !== undefined && !(Date.parse(indexedAt) >= newest.time)) {
       const detail = `indexed at ${indexedAt}, older than the working tree (${newest.what} at ${new Date(newest.time).toISOString()})${partialText === "" ? "" : `; also ${partialText}`}`;
       return { kind: "ok", value: { state: "stale", detail, scope } };
     }
     if (partialCount > 0) return { kind: "ok", value: { state: "partial", detail: partialText, scope } };
-    return { kind: "ok", value: { state: "fresh", detail: `indexed at ${indexedAt ?? "an unknown time"}`, scope } };
+    return { kind: "ok", value: { state: "fresh", detail: `indexed at ${indexedAt}`, scope } };
   }
 
   private detectChanges(project: string): Promise<Record<string, unknown>> {
@@ -152,19 +161,23 @@ export class CodebaseMemoryProvider implements Provider {
       const names = symbols.map((s) => s.name).slice(0, 200);
       const files = (Array.isArray(d["changed_files"]) ? (d["changed_files"] as unknown[]) : []).filter((f): f is string => typeof f === "string").slice(0, 200);
       const docs: Candidate[] = [];
+      let docsCut: string | undefined;
       if (names.length > 0 || files.length > 0) {
         const q = await this.tool("query_graph", {
           project,
           "max-rows": 500,
           query: `MATCH (s:Section)-[:MENTIONS]->(f) WHERE f.qualified_name IN [${cypherList(names)}] OR (f.label = 'File' AND f.file_path IN [${cypherList(files)}]) RETURN s.file_path, s.name, s.start_line, f.qualified_name, f.label, f.file_path`,
         });
-        for (const row of Array.isArray(q["rows"]) ? (q["rows"] as unknown[][]) : []) {
+        const rows = Array.isArray(q["rows"]) ? (q["rows"] as unknown[][]) : [];
+        if (q["has_more"] === true || q["truncated"] === true || (typeof q["total"] === "number" && q["total"] > rows.length)) docsCut = `${rows.length} of ${typeof q["total"] === "number" ? q["total"] : "more"} document mentions`;
+        for (const row of rows) {
           const [path, name, line, qn, label, file] = row;
           const via = label === "File" && typeof file === "string" ? file : qn;
           if (typeof name === "string") docs.push({ kind: "document", name, ...pathLine(path, line), ...(typeof via === "string" ? { via } : {}) });
         }
       }
-      const partial = truncation(d, [["impacted_total", callers.length, "callers", "impacted_has_more"], ["seed_total", names.length, "changed symbols searched for mentions", "seed_has_more"]]);
+      const cut = truncation(d, [["impacted_total", callers.length, "callers", "impacted_has_more"], ["seed_total", names.length, "changed symbols searched for mentions", "seed_has_more"]]);
+      const partial = [cut, docsCut === undefined ? undefined : `codebase-memory returned ${docsCut}`].filter((x) => x !== undefined).join("; ") || undefined;
       return { kind: "ok", value: [...callers, ...docs], ...(partial === undefined ? {} : { partial }) };
     });
   }
@@ -236,25 +249,25 @@ function truncation(d: Record<string, unknown>, lists: [totalKey: string, return
   return `codebase-memory truncated its answer${reason}${parts.length === 0 ? "" : `: ${parts.join(", ")}`}`;
 }
 
-const gitAsync = async (root: string, args: string[], env?: NodeJS.ProcessEnv): Promise<string> =>
-  (await run("git", args, { cwd: root, env: env ?? process.env, timeout: 10_000, maxBuffer: 64 * 1024 * 1024 })).stdout;
+const gitAsync = async (root: string, args: string[], env?: NodeJS.ProcessEnv, signal?: AbortSignal): Promise<string> =>
+  (await run("git", args, { cwd: root, env: env ?? process.env, timeout: 10_000, maxBuffer: 64 * 1024 * 1024, ...(signal === undefined ? {} : { signal }) })).stdout;
 
 /**
  * The latest change to the working tree Git knows of: the last move of HEAD (a commit, checkout or reset,
  * from the reflog), or a modified, added or deleted file (a deletion by its directory's time).
  */
-async function newestChange(root: string, env?: NodeJS.ProcessEnv): Promise<{ time: number; what: string } | undefined> {
+async function newestChange(root: string, env?: NodeJS.ProcessEnv, signal?: AbortSignal): Promise<{ time: number; what: string } | undefined> {
   let newest: { time: number; what: string } | undefined;
   const consider = (time: number, what: string): void => {
     if (!Number.isNaN(time) && (newest === undefined || time > newest.time)) newest = { time, what };
   };
   try {
-    const head = (await gitAsync(root, ["log", "-1", "--format=%cI"], env)).trim();
+    const head = (await gitAsync(root, ["log", "-1", "--format=%cI"], env, signal)).trim();
     consider(Date.parse(head), "the last commit");
-    const moved = /\{(\d+)\}/.exec(await gitAsync(root, ["reflog", "-1", "--date=unix", "--format=%gd"], env).catch(() => ""));
+    const moved = /\{(\d+)\}/.exec(await gitAsync(root, ["reflog", "-1", "--date=unix", "--format=%gd"], env, signal).catch(() => ""));
     if (moved !== null) consider(Number(moved[1]) * 1000, "the last checkout or commit");
-    const top = (await gitAsync(root, ["rev-parse", "--show-toplevel"], env)).trim();
-    const entries = (await gitAsync(root, ["--no-optional-locks", "status", "--porcelain", "-z"], env)).split("\0");
+    const top = (await gitAsync(root, ["rev-parse", "--show-toplevel"], env, signal)).trim();
+    const entries = (await gitAsync(root, ["--no-optional-locks", "status", "--porcelain", "-z"], env, signal)).split("\0");
     for (let i = 0; i < entries.length; i++) {
       const entry = entries[i]!;
       if (entry.length < 4) continue;

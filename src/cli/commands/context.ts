@@ -69,12 +69,13 @@ complete text). Supporting references are listed by ID and size only.
 skip governing text the session was already shown, unchanged.`;
 
 /** Notices for references a bead cites whose governing text differs from the bead's baseline (spec: architecture-maintenance, bead context and freshness). */
-function beadNotices(refs: BeadReference[], bead: string): Notice[] {
+function beadNotices(refs: BeadReference[], bead: string, change?: string): Notice[] {
+  const review = `openspec-arch review --bead ${bead}${change === undefined ? "" : ` --change ${change}`}`;
   return refs.flatMap((r): Notice[] => {
     if (r.status === "current") return [];
-    if (r.status === "no-baseline") return [{ type: "bead-baseline", message: `bead ${bead} has no baseline for '${r.ref}' (${r.reason ?? ""}); check it against the text below`, command: `openspec-arch review --bead ${bead}` }];
+    if (r.status === "no-baseline") return [{ type: "bead-baseline", message: `bead ${bead} has no baseline for '${r.ref}' (${r.reason ?? ""}); check it against the text below`, command: review }];
     const diff = r.commit === undefined ? "" : `git diff ${r.commit.slice(0, 12)} -- ${r.path ?? "openspec/specs"}; then `;
-    return [{ type: "bead-baseline", message: `'${r.ref}' changed since bead ${bead} was ${r.source === "reviewed" ? "reviewed against it" : "written"}: ${r.reason ?? ""}`, command: `${diff}openspec-arch review --bead ${bead}` }];
+    return [{ type: "bead-baseline", message: `'${r.ref}' changed since bead ${bead} was ${r.source === "reviewed" ? "reviewed against it" : "written"}: ${r.reason ?? ""}`, command: `${diff}${review}` }];
   });
 }
 
@@ -139,7 +140,7 @@ export const contextCommand: Command = {
         io.stderr.write(`openspec-arch context: bd has no bead '${request.bead}'\n`);
         return ExitCode.Findings;
       }
-      request.extraNotices = beadNotices(await beadReferences(project, bead), bead.id);
+      request.extraNotices = beadNotices(await beadReferences(project, bead, undefined, values["change"] as string | undefined), bead.id, values["change"] as string | undefined);
     }
     if (values["spec"] !== undefined) request.spec = (values["spec"] as string).replace(/^§?spec:/, "");
     const hook = values["file"] !== undefined || values["search-output"] !== undefined;

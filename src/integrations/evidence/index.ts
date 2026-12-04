@@ -45,6 +45,8 @@ export interface Provider {
   /** Symbols related to one (same file, similar, co-changed). */
   relatedSymbols(symbol: Candidate): Promise<Answer<Candidate[]>>;
   affectedTests(diff: { since: string }): Promise<Answer<Candidate[]>>;
+  /** Stop whatever is still running (subprocesses); called when the caller stops waiting. */
+  cancel?(): void;
 }
 
 export type DiscoveredEvidence =
@@ -71,7 +73,10 @@ export async function discoverEvidence(
   if (provider === undefined) return { kind: "unavailable", reason: why };
   let timer: NodeJS.Timeout | undefined;
   const expired = new Promise<{ kind: "failed"; reason: string }>((resolve) => {
-    timer = setTimeout(() => resolve({ kind: "failed", reason: `the provider took longer than ${Math.round(deadlineMs / 1000)} s in all` }), deadlineMs);
+    timer = setTimeout(() => {
+      resolve({ kind: "failed", reason: `the provider took longer than ${Math.round(deadlineMs / 1000)} s in all` });
+      provider.cancel?.();
+    }, deadlineMs);
   });
   const guard = async <T>(f: () => Promise<Answer<T>>): Promise<Answer<T>> => {
     const answer = (async (): Promise<Answer<T>> => {
