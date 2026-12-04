@@ -31,7 +31,7 @@ describe("group 9 review: code", () => {
     expect(repo.read("AGENTS.md")).toBe(`${agents}\n${managedBlock()}\n`);
     expect((await cli(["generate"])).code).toBe(0);
     expect((await cli(["init"])).out).toBe("Already installed; nothing changed.\n");
-    expect((await cli(["status"])).out).toContain("managed block: AGENTS.md, CLAUDE.md");
+    expect((await cli(["status"])).out).toContain("managed block: up to date");
   });
 
   it("2. markers with trailing spaces or a byte-order mark are read, and markers in fenced code are examples", () => {

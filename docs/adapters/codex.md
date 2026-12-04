@@ -1,6 +1,6 @@
 # Codex
 
-Codex has hooks close to Claude Code's, configured in `hooks.json` (`~/.codex/hooks.json`; each hook is trusted by hash), and reads `AGENTS.md` and skills in `.agents/skills/`. `openspec-arch init` installs the skills and the managed block, so Codex agents get the rules without an adapter. No adapter is shipped for it yet: each behavior below maps to a hook that runs the same CLI commands as the Claude Code adapter.
+Codex has hooks close to Claude Code's, configured in `hooks.json` (`~/.codex/hooks.json`, or per project in `.codex/hooks.json` with `[features] hooks = true` in `.codex/config.toml`; each hook is trusted by hash), and reads `AGENTS.md` and skills in `.agents/skills/`. `openspec-arch init` installs the skills and the managed block, so Codex agents get the rules without an adapter. No adapter is shipped for it yet: each behavior below maps to a hook that runs the same CLI commands as the Claude Code adapter.
 
 | Behavior | Codex mechanism |
 |---|---|
@@ -16,4 +16,4 @@ Codex has hooks close to Claude Code's, configured in `hooks.json` (`~/.codex/ho
 
 **Verified** in Codex 0.163.0, from the installed binary and the user's working `hooks.json`: the events `SessionStart`, `PreToolUse`, `PostToolUse`, `PreCompact`, `PostCompact`, `PermissionRequest`, `UserPromptSubmit`, `Stop`, `SubagentStart`, `SubagentStop` and `SessionEnd`; the `Bash` matcher for the shell tool; the output fields `hookSpecificOutput`, `additionalContext`, `permissionDecision` (including `deny` and `ask`) and `permissionDecisionReason`; and per-hook trust.
 
-**Not verified:** the values `SessionStart` sends as its source (the binary doesn't show them; the user's matcher `startup|resume|clear|compact` proves nothing), whether `PostCompact` can add context, and the payload fields (`session_id` and `tool_response` appear in the binary, but not confirmed in hook payloads). An adapter must capture real payloads first, as task 10.1 did for Claude Code.
+**Not verified:** the values `SessionStart` sends as its source (the binary doesn't show them; the user's matcher `startup|resume|clear|compact` proves nothing; Beads' project hooks use `startup|resume|clear` for `SessionStart` and `manual|auto` for `PreCompact` and `PostCompact`, which suggests compaction is reported through those events rather than as a `SessionStart` source), whether `PostCompact` can add context, and the payload fields (`session_id` and `tool_response` appear in the binary, but not confirmed in hook payloads). An adapter must capture real payloads first, as task 10.1 did for Claude Code.

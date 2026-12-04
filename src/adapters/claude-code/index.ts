@@ -186,7 +186,8 @@ async function handle(event: string, payload: HookPayload, options: HookOptions)
   const response = payload.tool_response ?? {};
 
   if (tool === "Read") {
-    const path = typeof input["file_path"] === "string" ? repoPath(input["file_path"]) : undefined;
+    if (typeof input["file_path"] !== "string") return drift(root, session, "Read", "tool_input.file_path");
+    const path = repoPath(input["file_path"]);
     if (path === undefined || !ARCHITECTURE_FILE.test(path)) return undefined;
     const file = (response["file"] ?? {}) as { startLine?: number; numLines?: number; totalLines?: number };
     const offset = typeof input["offset"] === "number" ? input["offset"] : 1;
@@ -203,6 +204,8 @@ async function handle(event: string, payload: HookPayload, options: HookOptions)
       const project = await load(root);
       return afterBeadWrite(project, root, session, command);
     }
+    if (tool === "Grep" && !["content", "filenames", "numFiles", "mode"].some((k) => k in response)) return drift(root, session, "Grep", "tool_response.content or filenames");
+    if (tool === "Bash" && !("stdout" in response) && !("stderr" in response)) return drift(root, session, "Bash", "tool_response.stdout");
     const exists = (p: string): boolean => existsSync(isAbsolute(p) ? p : resolve(cwd, p));
     let hits: { path: string; line: number }[] = [];
     if (tool === "Grep") {
@@ -230,6 +233,25 @@ function lineCount(path: string): number {
   } catch {
     return 0;
   }
+}
+
+/** The version of Claude Code whose payloads this adapter was built and tested against. */
+export const CHECKED_AGAINST = "2.1.263";
+
+/**
+ * A payload without the fields the adapter reads: Claude Code changed its hook payloads. Rather than
+ * skipping silently, say so, once per tool per session, so the change is noticed.
+ */
+function drift(root: string, session: string | undefined, tool: string, fields: string): HookOutput {
+  const key = `!payload-drift:${tool}`;
+  if (session !== undefined) {
+    if (readLedger(root, session).shown[key] !== undefined) return undefined;
+    updateLedger(root, session, (ledger) => ({ ...ledger, shown: { ...ledger.shown, [key]: "noted" } }));
+  }
+  return context(
+    "PostToolUse",
+    `openspec-arch: Claude Code's ${tool} hook payload has no ${fields}, so architecture context was skipped. The adapter was checked against Claude Code ${CHECKED_AGAINST}; this version may need an openspec-arch update. Meanwhile, run \`openspec-arch context …\` yourself.`,
+  );
 }
 
 /** The active change: one named by a path, else the session's selection, when it is an active change. */

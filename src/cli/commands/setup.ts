@@ -2,7 +2,7 @@ import { parseArgs } from "node:util";
 import { applyWrites, SnapshotSource, TransactionError } from "../../authority/transaction.js";
 import { findProjectRoot, loadProject } from "../../model/project.js";
 import { checkGenerated } from "../../setup/generated.js";
-import { planInit } from "../../setup/init.js";
+import { checkInit, planInit } from "../../setup/init.js";
 import { ExitCode } from "../exit-codes.js";
 import { emit } from "../output.js";
 import type { Command, Io } from "../types.js";
@@ -31,7 +31,7 @@ function apply(io: Io, name: string, root: string, snapshot: SnapshotSource, wri
 export const initCommand: Command = {
   name: "init",
   summary: "Install the arch schema, the openspec-arch skills and the managed block in AGENTS.md and CLAUDE.md",
-  usage: "openspec-arch init [--adapter claude-code]",
+  usage: "openspec-arch init [--adapter claude-code] [--check]",
   help: `Installs, in an OpenSpec project:
   openspec/schemas/arch/        the arch schema (openspec new change <c> --schema arch)
   .agents/skills/openspec-arch*  the skills (and .claude/skills/ when the project has it)
@@ -40,12 +40,16 @@ With --adapter claude-code, also .claude/settings.json: the hooks that give agen
 architecture context on reads and searches and check bead writes, and a rule
 making \`openspec-arch accept\` ask for permission. Other hooks and settings are kept.
 Nothing of OpenSpec's is changed, nor any text outside the managed block.
-Running it again updates only what is openspec-arch's.`,
+Running it again updates only what is openspec-arch's. --check reports, for each
+piece, whether it is up to date with this version, outdated or absent, and
+changes nothing (exit 1 when anything is outdated or absent).`,
   async run(args, io) {
     let adapter: string | undefined;
+    let check = false;
     try {
-      const parsed = parseArgs({ args, options: { adapter: { type: "string" }, json: { type: "boolean" } }, allowPositionals: false });
+      const parsed = parseArgs({ args, options: { adapter: { type: "string" }, check: { type: "boolean" }, json: { type: "boolean" } }, allowPositionals: false });
       adapter = parsed.values.adapter;
+      check = parsed.values.check === true;
     } catch (error) {
       io.stderr.write(`openspec-arch init: ${error instanceof Error ? error.message : String(error)}\nUsage: ${this.usage}\n`);
       return ExitCode.Usage;
@@ -61,6 +65,21 @@ Running it again updates only what is openspec-arch's.`,
       return ExitCode.Usage;
     }
     const snapshot = new SnapshotSource(root);
+    if (check) {
+      const state = checkInit(root, snapshot);
+      const rows: [string, string | undefined][] = [
+        ["arch schema", state.schema],
+        ["skills", state.skills],
+        ["managed block", state.managedBlock],
+        ["Claude Code adapter", state.claudeCode ?? (adapter === "claude-code" ? "absent" : undefined)],
+      ];
+      const shown = rows.filter((r): r is [string, string] => r[1] !== undefined);
+      const text = [...shown.map(([name, s]) => `${s === "up to date" ? "✓" : "⚠"} ${name}: ${s}`), ...state.refused.map((r) => `⚠ ${r}`)];
+      const stale = shown.some(([, s]) => s !== "up to date") || state.refused.length > 0;
+      if (stale) text.push("Run: openspec-arch init" + (adapter === "claude-code" || state.claudeCode !== undefined ? " --adapter claude-code" : ""));
+      emit(io.stdout, { data: { ...state, ...(adapter === "claude-code" && state.claudeCode === undefined ? { claudeCode: "absent" } : {}) }, text: text.join("\n") }, values.json);
+      return stale ? ExitCode.Findings : ExitCode.Ok;
+    }
     const plan = planInit(root, snapshot, adapter === "claude-code" ? { adapter: "claude-code" } : {});
     if (plan.refused.length > 0) {
       io.stderr.write(`openspec-arch init: refused; nothing was changed:\n${plan.refused.map((r) => `  ${r}\n`).join("")}`);

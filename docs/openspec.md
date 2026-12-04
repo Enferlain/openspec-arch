@@ -22,6 +22,17 @@ openspec new change rework-swap --schema arch
 
 It changes nothing of OpenSpec's: not `openspec/config.yaml`, not OpenSpec's skill folders, and no text outside its own block. Other tools' blocks (Beads', for example) and your own text stay byte-identical. Running it again updates only what is openspec-arch's; run it after upgrading openspec-arch. `openspec update` leaves all of it alone.
 
+To see whether an upgrade left anything stale, without changing it, run `openspec-arch init --check` (add `--adapter claude-code` to include the adapter). It compares each installed part with what this version would write, not version numbers, and exits 1 when any is outdated or missing:
+
+```text
+✓ arch schema: up to date
+⚠ skills: outdated
+✓ managed block: up to date
+Run: openspec-arch init
+```
+
+`openspec-arch status` reports the same states.
+
 Then `openspec-arch git-hooks install` adds the pre-commit check (see [validation](validation.md)).
 
 ## The `arch` schema
@@ -51,9 +62,9 @@ The archive check belongs in OpenSpec's archive lifecycle, but no OpenSpec relea
 
 ```text
 OpenSpec 2.2.0: specs and changes read from their files
-  arch schema: installed
-  skills: installed
-  managed block: AGENTS.md, CLAUDE.md
+  arch schema: up to date
+  skills: up to date
+  managed block: up to date
   lifecycle integration: unavailable: OpenSpec 2.2.0 has no change.archive.before lifecycle action; …
 ```
 

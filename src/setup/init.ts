@@ -11,7 +11,7 @@ import type { PlannedWrite } from "../authority/transaction.js";
 import type { FileSource } from "../integrations/git/file-source.js";
 import { packageRoot } from "../version.js";
 import { eolOf, findBlocks, withEol } from "./blocks.js";
-import { mergeClaudeSettings, SETTINGS_PATH } from "./claude-code.js";
+import { HOOK_COMMAND, mergeClaudeSettings, SETTINGS_PATH } from "./claude-code.js";
 
 export const MANAGED_TAG = "OPENSPEC-ARCH";
 /** What follows the tag in the managed block's BEGIN marker: its format version. */
@@ -110,4 +110,48 @@ export function planInit(root: string, source: FileSource, options: { adapter?: 
     else want(file, result.text);
   }
   return plan;
+}
+
+export type ComponentState = "up to date" | "outdated" | "absent";
+
+/** The installed pieces, as `init` would leave them now. */
+export interface InitCheck {
+  schema: ComponentState;
+  skills: ComponentState;
+  managedBlock: ComponentState;
+  /** Only when the project has the Claude Code adapter's hooks (or settings). */
+  claudeCode?: ComponentState;
+  refused: string[];
+}
+
+/**
+ * What \`init\` would change, by component: like \`bd setup <recipe> --check\`, it compares what is installed
+ * with what this version would write, so an upgrade's changes show as outdated. No harness or OpenSpec
+ * version is consulted.
+ */
+export function checkInit(root: string, source: FileSource): InitCheck {
+  const settings = source.read(SETTINGS_PATH);
+  const adapter = settings.kind === "ok" && settings.text.includes(HOOK_COMMAND);
+  const plan = planInit(root, source, adapter ? { adapter: "claude-code" } : {});
+  const state = (match: (path: string) => boolean, present: (path: string) => boolean): ComponentState => {
+    const writes = plan.writes.filter((w) => match(w.path));
+    const kept = plan.unchanged.filter(match);
+    if (writes.length === 0) return kept.length > 0 ? "up to date" : "absent";
+    return kept.some(present) || writes.some((w) => present(w.path)) ? "outdated" : "absent";
+  };
+  const exists = (path: string): boolean => source.read(path).kind === "ok";
+  const hasBlock = (path: string): boolean => {
+    const r = source.read(path);
+    if (r.kind !== "ok") return false;
+    const scan = findBlocks(r.text, MANAGED_TAG, MANAGED_ARGUMENT);
+    return scan.kind === "ok" && scan.blocks.length > 0;
+  };
+  const result: InitCheck = {
+    schema: state((p) => p.startsWith(`${SCHEMA_DIR}/`), exists),
+    skills: state((p) => SKILL_DIRS.some((d) => p.startsWith(`${d}/openspec-arch`)) && !p.includes("/openspec-archive"), exists),
+    managedBlock: state((p) => (INSTRUCTION_FILES as readonly string[]).includes(p), hasBlock),
+    refused: plan.refused,
+  };
+  if (adapter) result.claudeCode = state((p) => p === SETTINGS_PATH, () => true);
+  return result;
 }

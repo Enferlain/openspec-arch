@@ -197,9 +197,9 @@ describe("9.5 OpenSpec version and integrations", () => {
     await cli(["init"]);
     const r = await cli(["status"]);
     expect(r.out).toContain(`OpenSpec ${openspecVersion}: specs and changes read from their files`);
-    expect(r.out).toContain("  arch schema: installed");
-    expect(r.out).toContain("  skills: installed");
-    expect(r.out).toContain("  managed block: AGENTS.md, CLAUDE.md");
+    expect(r.out).toContain("  arch schema: up to date");
+    expect(r.out).toContain("  skills: up to date");
+    expect(r.out).toContain("  managed block: up to date");
     expect(r.out).toContain(`  lifecycle integration: unavailable: OpenSpec ${openspecVersion} has no change.archive.before lifecycle action; the archive check runs from the openspec-arch-apply skill`);
   });
 

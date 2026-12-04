@@ -30,6 +30,8 @@ plus `"permissions": {"ask": ["Bash(openspec-arch accept:*)"]}`, and the skills 
 | Failures | A failure or timeout becomes a note in the agent's context ("architecture context could not be loaded"); before a tool runs, it lets the tool run |
 | Active change | A path inside `openspec/changes/<c>/`, else the session's `openspec-arch use` selection, else none (accepted text, with notices of changes proposing revisions) |
 
+**When Claude Code changes its payloads.** Nothing is gated on Claude Code's version. If a payload lacks the fields the adapter reads (a `Read` without `tool_input.file_path`, a `Grep` without `content` or `filenames`, a `Bash` without `stdout`), the adapter doesn't skip silently: it adds a note, once per tool per session, that context was skipped and that the adapter was checked against Claude Code 2.1.263. After upgrading openspec-arch, `openspec-arch init --check --adapter claude-code` reports whether the installed hooks are outdated.
+
 Every behavior is also available by running the CLI directly: `prime`, `context --file`, `context --search-output`, `context --bead`, `session --compacted`.
 
 ## Verified against Claude Code 2.1.263
