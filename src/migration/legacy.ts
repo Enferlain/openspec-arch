@@ -41,12 +41,23 @@ export function legacyPattern(keys: string[]): RegExp | undefined {
   return new RegExp(`(?<![A-Za-z0-9_§.-])(${alternatives.join("|")})(?![A-Za-z0-9_])`, "g");
 }
 
+/**
+ * Architecture IDs written without `§`, as whole IDs: `runstate.restoration` in `runstate.restoration.details`
+ * is a different ID, and a trailing full stop ends a sentence, not the ID.
+ */
+export function bareIdsIn(text: string, ids: string[]): string[] {
+  if (ids.length === 0) return [];
+  const alternatives = [...new Set(ids)].sort((a, b) => b.length - a.length).map(escape);
+  const pattern = new RegExp(`(?<![A-Za-z0-9_§.-])(${alternatives.join("|")})(?![A-Za-z0-9_-]|\\.[A-Za-z0-9_])`, "g");
+  return [...new Set([...text.matchAll(pattern)].map((m) => m[1]!))];
+}
+
 /** A range of numbered identifiers: `D6–D9`, `D6-D9`, `D6 to D9`, `D6–9`. */
 const RANGE = /(?<![A-Za-z0-9_§.-])([A-Z]{1,4}-?)(\d+)\s*(?:[–—-]|\bto\b)\s*(?:\1)?(\d+)(?![0-9A-Za-z_])/g;
 
 /**
  * Every occurrence of the identifiers in a text. In Markdown, a heading that starts with an identifier
- * declares it (outside fenced code); the identifiers a range spans are cited by it too.
+ * declares it (outside fenced code); the identifiers in `keys` a range spans are cited by it too.
  */
 export function citationsOf(text: string, pattern: RegExp, path: string, kind: CitingKind, keys?: ReadonlySet<string>): LegacyCitation[] {
   const result: LegacyCitation[] = [];
@@ -76,7 +87,7 @@ export function citationsOf(text: string, pattern: RegExp, path: string, kind: C
       spans.push([r.index, r.index + whole.length]);
       for (let n = a; n <= b; n++) {
         const key = `${prefix}${n}`;
-        if (keys === undefined || keys.has(key)) result.push({ key, path, line: i + 1, column: r.index, kind, text: line.trim(), declaration: false, range: whole });
+        if (keys?.has(key) === true) result.push({ key, path, line: i + 1, column: r.index, kind, text: line.trim(), declaration: false, range: whole });
       }
     }
     pattern.lastIndex = 0;
@@ -89,9 +100,15 @@ export function citationsOf(text: string, pattern: RegExp, path: string, kind: C
 }
 
 /** Text files to look in: the configured sources and tests plus every Markdown file, or, with none configured, every file Git knows of. */
-export function filesToScan(project: Project): { files: { path: string; kind: CitingKind }[]; listing: string } {
+export interface NotSearched {
+  path: string;
+  reason: string;
+}
+
+export function filesToScan(project: Project): { files: { path: string; kind: CitingKind }[]; listing: string; notSearched: NotSearched[] } {
   const { config, source } = project;
   const unread: { path: string; message: string }[] = [];
+  const notSearched: NotSearched[] = [];
   const skipped: string[] = [];
   const tests = matchingFiles(source, config.tests, unread, skipped);
   const sources = matchingFiles(source, config.sources, unread, skipped);
@@ -105,9 +122,12 @@ export function filesToScan(project: Project): { files: { path: string; kind: Ci
     all = [...new Set([...sources, ...tests, ...source.list("").files.filter((p) => p.endsWith(".md"))])];
     listing = "configured sources and tests, and Markdown files";
   }
-  // The crosswalk itself is no citation; binary files hold none.
+  // The crosswalk itself is no citation. Binary files hold none, but are listed as not searched.
+  for (const p of all) if (BINARY.test(p)) notSearched.push({ path: p, reason: "binary" });
+  for (const u of unread) notSearched.push({ path: u.path, reason: `can't be listed: ${u.message}` });
+  for (const p of skipped) notSearched.push({ path: p, reason: "a symbolic link" });
   const files = all.filter((p) => p !== REGISTRY && !BINARY.test(p));
-  return { files: files.sort().map((path) => ({ path, kind: kindOf(path) })), listing };
+  return { files: files.sort().map((path) => ({ path, kind: kindOf(path) })), listing, notSearched: notSearched.sort((a, b) => (a.path < b.path ? -1 : 1)) };
 }
 
 /** Tracked and untracked-but-not-ignored files under the root, or undefined outside Git. */
@@ -125,20 +145,37 @@ const REGISTRY = "openspec/architecture/ids.yaml";
 const BINARY = /\.(png|jpe?g|gif|webp|bmp|ico|pdf|zip|gz|tgz|bz2|xz|7z|tar|whl|jar|so|dylib|dll|exe|bin|pt|pth|ckpt|safetensors|onnx|npy|npz|h5|pkl|parquet|woff2?|ttf|otf|mp[34]|wav|mov|avi|db|sqlite)$/i;
 
 /** Every citation of the identifiers in the project's files and, when given, bead descriptions. */
-export function scanLegacy(project: Project, keys: string[], beads: Bead[] = [], files = filesToScan(project).files): LegacyCitation[] {
+/** Every citation of the identifiers; files that couldn't be searched are added to `notSearched` when given. */
+export function scanLegacy(project: Project, keys: string[], beads: Bead[] = [], files = filesToScan(project).files, notSearched?: NotSearched[]): LegacyCitation[] {
   const pattern = legacyPattern(keys);
   if (pattern === undefined) return [];
+  const skip = (path: string, reason: string): void => void notSearched?.push({ path, reason });
   const result: LegacyCitation[] = [];
   const keySet = new Set(keys);
   for (const { path, kind } of files) {
     // In the working tree, a file too large to be text is skipped before it is read.
     try {
-      if (project.source instanceof WorkingTreeSource && statSync(join(project.root, path)).size > MAX_BYTES) continue;
+      if (project.source instanceof WorkingTreeSource && statSync(join(project.root, path)).size > MAX_BYTES) {
+        skip(path, "larger than 4 MB");
+        continue;
+      }
     } catch {
-      continue;
+      continue; // listed by Git, gone from the working tree
     }
     const read = project.source.read(path);
-    if (read.kind !== "ok" || read.text.length > MAX_BYTES || read.text.includes("\0")) continue;
+    if (read.kind === "missing") continue;
+    if (read.kind === "error") {
+      skip(path, `can't be read: ${read.message}`);
+      continue;
+    }
+    if (read.text.length > MAX_BYTES) {
+      skip(path, "larger than 4 MB");
+      continue;
+    }
+    if (read.text.includes("\0")) {
+      skip(path, "binary");
+      continue;
+    }
     result.push(...citationsOf(read.text, pattern, path, kind, keySet));
   }
   for (const b of beads) result.push(...citationsOf(b.description, pattern, `bead:${b.id}`, "bead", keySet));

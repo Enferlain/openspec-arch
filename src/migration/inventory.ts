@@ -4,12 +4,13 @@
  * what cites it, and what of it the architecture doesn't account for yet.
  * Read-only.
  */
+import { execFileSync } from "node:child_process";
 import { readAcceptance } from "../authority/records.js";
 import type { Bead, MemoriesRead } from "../integrations/beads/index.js";
 import type { Project } from "../model/project.js";
 import { citationsInText } from "../references/index.js";
 import { estimateTokens } from "../validation/index.js";
-import { candidatesOf, citationsOf, filesToScan, legacyPattern, scanLegacy, type CitingKind, type LegacyCitation } from "./legacy.js";
+import { bareIdsIn, candidatesOf, citationsOf, filesToScan, legacyPattern, scanLegacy, type CitingKind, type LegacyCitation, type NotSearched } from "./legacy.js";
 
 /** A heading starting with a historical identifier: `D19. Title`, `ADR-7: Title`, `R3 Title`. */
 export const DEFAULT_IDENTIFIER = /^([A-Z]{1,4}-?\d+[a-z]?)(?=[.:)\s]|$)/;
@@ -25,8 +26,10 @@ export interface Heading {
   identifier?: string;
   /** How the architecture accounts for it; absent when nothing does. */
   mapped?: string;
-  /** The architecture IDs that account for it. */
+  /** The architecture IDs that account for it, or are candidates to. */
   ids?: string[];
+  /** Why it is only partly accounted for: some of its lines imported, or imported from a revision of the source that has changed since. */
+  partly?: string;
 }
 
 export interface MemoryCandidate {
@@ -56,6 +59,8 @@ export interface Inventory {
   /** Memories that cite or mention what the sources or the architecture hold, and how many others there are. */
   memories: { candidates: MemoryCandidate[]; unmatched: number } | { unavailable: string };
   searched: string;
+  /** Files citations weren't searched in, and why: coverage the report can't vouch for. */
+  notSearched: NotSearched[];
   beads: { read: number } | { unavailable: string };
   missing: string[];
 }
@@ -123,12 +128,14 @@ export function inventory(input: InventoryInput): Inventory {
   const sources: Inventory["sources"] = [];
   const headings: Heading[] = [];
   const missing: string[] = [];
+  const sourceLines = new Map<string, string[]>();
   for (const path of input.paths) {
     const r = project.source.read(path);
     if (r.kind !== "ok") {
       missing.push(path);
       continue;
     }
+    sourceLines.set(path, r.text.split("\n"));
     const hs = headingsOf(path, r.text, identifier);
     headings.push(...hs);
     sources.push({ path, lines: lineCount(r.text), tokens: estimateTokens(r.text), headings: hs.length });
@@ -136,10 +143,26 @@ export function inventory(input: InventoryInput): Inventory {
 
   // What the architecture already accounts for: legacy entries, imported baselines' source ranges, and sections with the same title.
   const registry = project.architecture.registry;
+  // Imported baselines' source lines: a range, or the whole file. Lines recorded at a commit after which the
+  // source changed may no longer be the same text, so those count only as a hint to check.
+  const changedSince = new Map<string, boolean>();
+  const sourceChanged = (path: string, commit: string | undefined): boolean => {
+    if (commit === undefined) return false;
+    const key = `${commit}\0${path}`;
+    if (!changedSince.has(key)) changedSince.set(key, gitChanged(project.root, commit, path));
+    return changedSince.get(key)!;
+  };
   const imported = [...readAcceptance(project.source).records.values()].flatMap((rec) => {
     const p = rec.accepted.provenance;
-    const range = /^(\d+)-(\d+)$/.exec(p?.["lines"] ?? "");
-    return p?.["source"] === undefined || range === null ? [] : [{ id: rec.id, path: p["source"], from: Number(range[1]), to: Number(range[2]) }];
+    if (p?.["source"] === undefined || p["source"] === "") return [];
+    const path = p["source"];
+    const range = /^(\d+)-(\d+)$/.exec(p["lines"] ?? "");
+    const whole = () => {
+      const r = project.source.read(path);
+      return r.kind === "ok" ? lineCount(r.text) : 0;
+    };
+    const commit = p["commit"] ?? rec.accepted.commit;
+    return [{ id: rec.id, path, from: range === null ? 1 : Number(range[1]), to: range === null ? whole() : Number(range[2]), commit, stale: sourceChanged(path, commit) }];
   });
   const titles = new Map<string, string>();
   const view = project.views.get().set;
@@ -153,38 +176,50 @@ export function inventory(input: InventoryInput): Inventory {
   for (const h of headings) {
     if (h.identifier !== undefined && registry.legacy.has(h.identifier)) {
       h.ids = registry.legacy.get(h.identifier)!;
+      // A candidate mapping for this heading; its nested headings still need their own (an imported baseline, say).
       h.mapped = `legacy ${h.identifier} → ${h.ids.join(", ")}`;
       continue;
     }
-    // A heading the imported lines include (not one whose section merely overlaps them, like the file's title).
-    const extracts = imported.filter((x) => x.path === h.path && x.from <= h.line && h.line <= x.to);
-    if (extracts.length > 0) {
-      const ranges = [...new Set(extracts.map((x) => `${x.path}:${x.from}-${x.to}`))];
-      h.ids = [...new Set(extracts.map((x) => x.id))].sort();
-      h.mapped = `imported as ${h.ids.join(", ")} (${ranges.join(", ")})`;
+    // Imported lines account for a heading only if they include its whole section, nested headings and all.
+    const end = h.line + h.lines - 1;
+    const overlapping = imported.filter((x) => x.path === h.path && x.from <= end && x.to >= h.line);
+    const current = overlapping.filter((x) => !x.stale);
+    const covered = (line: number): boolean => current.some((x) => x.from <= line && line <= x.to);
+    // Blank lines don't count: a range ending at a section's last text line covers it.
+    const text = sourceLines.get(h.path) ?? [];
+    let inside = 0;
+    let total = 0;
+    for (let line = h.line; line <= end; line++) {
+      if ((text[line - 1] ?? "").trim() === "") continue;
+      total++;
+      if (covered(line)) inside++;
+    }
+    const ids = [...new Set(overlapping.map((x) => x.id))].sort();
+    if (current.length > 0 && inside === total) {
+      h.ids = [...new Set(current.map((x) => x.id))].sort();
+      h.mapped = `imported as ${h.ids.join(", ")} (${[...new Set(current.map((x) => `${x.path}:${x.from}-${x.to}`))].join(", ")})`;
       continue;
+    }
+    if (overlapping.length > 0) {
+      h.ids = ids;
+      const stale = overlapping.filter((x) => x.stale);
+      h.partly = [
+        ...(inside > 0 ? [`${inside} of its ${total} non-blank lines imported as ${[...new Set(current.map((x) => x.id))].sort().join(", ")}`] : []),
+        ...(stale.length > 0 ? [`imported as ${[...new Set(stale.map((x) => x.id))].sort().join(", ")} from ${[...new Set(stale.map((x) => (x.commit ?? "").slice(0, 7)))].join(", ")}, but ${h.path} changed since: check those lines still hold this text`] : []),
+      ].join("; ");
     }
     const titled = titles.get(normalize(strip(h)));
     // Weak: a title says nothing about content ("Context" matches any Context). It counts, but says so, and covers no nested heading.
-    if (titled !== undefined) {
+    if (titled !== undefined && h.partly === undefined) {
       h.ids = [titled];
       h.mapped = `same title as ${titled} (check it holds this content)`;
     }
   }
-  // A heading inside a mapped section is accounted for by it.
-  for (const h of headings) {
-    if (h.mapped !== undefined) continue;
-    const outer = headings.find((o) => o !== h && o.path === h.path && o.mapped !== undefined && !o.mapped.startsWith("same title") && !o.mapped.startsWith("within") && o.depth < h.depth && o.line < h.line && o.line + o.lines - 1 >= h.line);
-    if (outer !== undefined) {
-      h.ids = outer.ids ?? [];
-      h.mapped = `within ${outer.identifier ?? `"${outer.text}"`} (${outer.path}:${outer.line})`;
-    }
-  }
-
   // Identifiers: where each is declared, what it maps to, and every place it is cited.
   const keys = [...new Set(headings.flatMap((h) => (h.identifier === undefined ? [] : [h.identifier])))].sort(byIdentifier);
   const scan = filesToScan(project);
-  const citations = scanLegacy(project, keys, input.beads ?? [], scan.files).filter((c) => !c.declaration);
+  const notSearched: NotSearched[] = [...scan.notSearched];
+  const citations = scanLegacy(project, keys, input.beads ?? [], scan.files, notSearched).filter((c) => !c.declaration);
   const identifiers: IdentifierEntry[] = keys.map((key) => ({
     identifier: key,
     declared: headings.filter((h) => h.identifier === key).map((h) => ({ path: h.path, line: h.line, text: h.text, lines: h.lines, tokens: h.tokens })),
@@ -197,17 +232,18 @@ export function inventory(input: InventoryInput): Inventory {
   let memories: Inventory["memories"];
   if (input.memories === undefined || input.memories.kind !== "ok") memories = { unavailable: input.memories === undefined ? "not read" : input.memories.reason };
   else {
-    const legacy = legacyPattern([...new Set([...keys, ...registry.legacy.keys()])]);
+    const legacyKeys = new Set([...keys, ...registry.legacy.keys()]);
+    const legacy = legacyPattern([...legacyKeys]);
     // Only dotted IDs: a plain one like `principles` is an ordinary word.
-    const dotted = legacyPattern([...view.units.keys()].filter((id) => id.includes(".")));
+    const dotted = [...view.units.keys()].filter((id) => id.includes("."));
     // Titles of two words or more: "Context" or "Publication" says too little.
     const titled = headings.map((h) => ({ h, title: normalize(strip(h)) })).filter((t) => t.title.split(" ").length >= 2);
     const unmapped = (what: string): string => `(unmapped ${what})`;
     const candidates: MemoryCandidate[] = [];
     for (const m of input.memories.memories) {
-      const keysCited = legacy === undefined ? [] : [...new Set(citationsOf(m.content, legacy, `memory:${m.key}`, "other").map((c) => c.key))];
+      const keysCited = legacy === undefined ? [] : [...new Set(citationsOf(m.content, legacy, `memory:${m.key}`, "other", legacyKeys).map((c) => c.key))];
       const ids = [...new Set(citationsInText(m.content, 1, 0).map((c) => (c.target.kind === "id" ? c.target.id : `spec:${c.target.ref}`)))];
-      const bare = dotted === undefined ? [] : [...new Set(citationsOf(m.content, dotted, `memory:${m.key}`, "other").map((c) => c.key))].filter((id) => !ids.includes(id));
+      const bare = bareIdsIn(m.content, dotted).filter((id) => !ids.includes(id));
       const text = ` ${normalize(m.content)} `;
       const titles = titled.filter((t) => text.includes(` ${t.title} `));
       if (keysCited.length + ids.length + bare.length + titles.length === 0) continue;
@@ -236,6 +272,7 @@ export function inventory(input: InventoryInput): Inventory {
     unmapped: headings.filter((h) => h.mapped === undefined),
     memories,
     searched: scan.listing,
+    notSearched,
     beads: input.beads === undefined ? { unavailable: "not read" } : { read: input.beads.length },
     missing,
   };
@@ -269,8 +306,8 @@ export function renderInventory(inv: Inventory): string {
   }
   lines.push("", `Headings (${inv.headings.length}):`);
   for (const h of inv.headings) lines.push(`  ${h.path}:${h.line}  ${"#".repeat(h.depth)} ${h.text}  ${h.lines} lines ~${h.tokens} tokens${h.mapped === undefined ? "" : `  [${h.mapped}]`}`);
-  lines.push("", `Unmapped (${inv.unmapped.length}): no legacy entry in ids.yaml, no imported baseline from its lines, no section of the same title:`);
-  for (const h of inv.unmapped) lines.push(`  ${h.identifier === undefined ? "" : `${h.identifier}  `}${h.path}:${h.line}  ${"#".repeat(h.depth)} ${h.text}`);
+  lines.push("", `Unmapped (${inv.unmapped.length}): no legacy entry in ids.yaml, no imported baseline of all its lines, no section of the same title:`);
+  for (const h of inv.unmapped) lines.push(`  ${h.identifier === undefined ? "" : `${h.identifier}  `}${h.path}:${h.line}  ${"#".repeat(h.depth)} ${h.text}${h.partly === undefined ? "" : `  (partly: ${h.partly})`}`);
   if ("unavailable" in inv.memories) lines.push("", `Memory candidates: not checked (${inv.memories.unavailable})`);
   else {
     const mem = inv.memories;
@@ -281,6 +318,17 @@ export function renderInventory(inv: Inventory): string {
     }
     if (mem.unmatched > 0) lines.push(`  ${mem.unmatched} other ${mem.unmatched === 1 ? "memory cites" : "memories cite"} or ${mem.unmatched === 1 ? "mentions" : "mention"} nothing here; one may still restate a rule: review them with bd memories`);
   }
+  if (inv.notSearched.length > 0) lines.push("", `Not searched for citations (${inv.notSearched.length}):`, ...inv.notSearched.map((n) => `  ${n.path}  ${n.reason}`));
   lines.push("", `Citations searched in ${inv.searched}; beads ${"read" in inv.beads ? `${inv.beads.read} read live` : `not checked (${inv.beads.unavailable})`}.`);
   return lines.join("\n");
+}
+
+/** Whether a file differs between a commit and the working tree (true when that can't be told). */
+function gitChanged(root: string, commit: string, path: string): boolean {
+  try {
+    execFileSync("git", ["diff", "--quiet", commit, "--", path], { cwd: root, stdio: "ignore" });
+    return false;
+  } catch {
+    return true;
+  }
 }

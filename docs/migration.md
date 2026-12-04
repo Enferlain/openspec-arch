@@ -19,7 +19,13 @@ reports, without changing anything:
 
 **Identifiers.** A heading's text starting with up to four capitals and a number, then `.`, `:`, `)` or a space, declares an identifier: `D19. Run state`, `ADR-7: Queues`, `R3 Limits`. For another scheme, `--identifier '<regex>'` is matched against the heading text (without the `#`s), and its first capturing group is the identifier. A citation is the identifier as a whole word (`D190` and `XD19` aren't `D19`), case-sensitive; a range such as `D6–D9`, `D6-D9` or `D6 to D9` cites every identifier it spans. The same identifier declared in several sources is flagged: its citations can't say which one they mean.
 
-**Accounted for.** A heading is accounted for by a `legacy` entry for its identifier, or an imported baseline whose lines include it; either also covers the headings nested in it. An architecture section or document with the same title (ignoring the identifier and case) also accounts for it, but only as a weak match, marked `check it holds this content`, that covers nothing nested: a title says little about content.
+**Accounted for.** A heading is accounted for by:
+
+- a `legacy` entry for its identifier: a candidate mapping for that heading only, since it says where the content should be, not that all of it got there;
+- imported baselines whose lines include its whole section, nested headings and all (blank lines don't count). A section only some of whose lines were imported is listed as unmapped, with how much (`partly: 4 of its 6 non-blank lines imported as …`). An import of the whole file (`--from` without lines) covers every heading in it. Lines recorded at a commit after which the source changed may not be the same text any more, so they're listed for checking (`imported … from c6367d9, but … changed since`) instead of counting;
+- an architecture section or document with the same title (ignoring the identifier and case), as a weak match marked `check it holds this content`.
+
+Each heading is checked on its own: a mapped heading doesn't account for the headings nested in it.
 
 For the walk-through, before any extraction:
 
@@ -28,7 +34,7 @@ For the walk-through, before any extraction:
     cited 39 times (code 31, markdown 2, test 6):
 ```
 
-All 21 headings start out unmapped. The inventory is the checklist: migration is done when nothing governing is left on it. Citations are searched in the configured `sources` and `tests` and every Markdown file, or, with none configured in `openspec/arch.yaml`, every file Git tracks (except `ids.yaml` and binary files). `--json` gives the whole report; the command exits 1 when a named source doesn't exist.
+All 21 headings start out unmapped. The inventory is the checklist: migration is done when nothing governing is left on it. Citations are searched in the configured `sources` and `tests` and every Markdown file, or, with none configured in `openspec/arch.yaml`, every file Git tracks (except `ids.yaml`). Files that couldn't be searched (binary, larger than 4 MB, unreadable, or symbolic links) are listed under `Not searched for citations`, so the report says what it can't vouch for. `--json` gives the whole report; the command exits 1 when a named source doesn't exist.
 
 ## 2. Extract an area
 

@@ -125,11 +125,14 @@ export function planRewrites(project: Project, confirmed: Confirmed[]): RewriteP
       for (const e of edits) skipped.push({ at: e.c.at, reason: "the file can't be read" });
       continue;
     }
-    const lines = read.text.split("\n");
+    // Every rewrite is checked against the file as read; then they are applied right to left, so one edit on a
+    // line neither moves nor invalidates another.
+    const original = read.text.split("\n");
+    const lines = [...original];
     let changed = false;
     // Right to left within a line, so earlier columns stay valid.
     for (const e of [...edits].sort((a, b) => a.line - b.line || b.column - a.column)) {
-      const line = lines[e.line - 1];
+      const line = original[e.line - 1];
       if (e.c.line !== undefined && line !== undefined && line.replace(/\r$/, "").trim() !== e.c.line.trim()) {
         skipped.push({ at: e.c.at, reason: "the line changed since it was reviewed; propose again" });
         continue;
@@ -138,7 +141,8 @@ export function planRewrites(project: Project, confirmed: Confirmed[]): RewriteP
         skipped.push({ at: e.c.at, reason: `'${e.c.from}' is no longer there; propose again` });
         continue;
       }
-      lines[e.line - 1] = `${line.slice(0, e.column)}§${e.c.to}${line.slice(e.column + e.c.from.length)}`;
+      const current = lines[e.line - 1]!;
+      lines[e.line - 1] = `${current.slice(0, e.column)}§${e.c.to}${current.slice(e.column + e.c.from.length)}`;
       applied.push(e.c);
       changed = true;
     }

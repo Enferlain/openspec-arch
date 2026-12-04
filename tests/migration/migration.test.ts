@@ -95,8 +95,8 @@ describe("12.1 migrate inventory", () => {
   it("reports headings and identifiers nothing in the architecture accounts for", async () => {
     await setup({ "openspec/architecture/ids.yaml": LEGACY });
     const r = JSON.parse((await cli(["migrate", "inventory", "openspec/changes/rework/design.md", "--json"])).out) as { unmapped: { text: string; identifier?: string }[]; headings: { text: string; mapped?: string }[] };
-    expect(r.unmapped.map((h) => h.text)).toEqual(["Trainer rework", "Context", "D8. Preparation is one coherent job"]);
-    expect(r.headings.find((h) => h.text === "Notes")?.mapped).toBe('within D19 (openspec/changes/rework/design.md:11)');
+    // A legacy entry maps its own heading; what's nested in it needs its own (an imported baseline, say).
+    expect(r.unmapped.map((h) => h.text)).toEqual(["Trainer rework", "Context", "Notes", "D8. Preparation is one coherent job"]);
     expect(r.headings.find((h) => h.text.startsWith("D19"))?.mapped).toBe("legacy D19 → runstate, runstate.restoration");
     const text = (await cli(["migrate", "inventory", "openspec/changes/rework/design.md"])).out;
     expect(text).toContain("  D8  openspec/changes/rework/design.md:19  ### D8. Preparation is one coherent job");
