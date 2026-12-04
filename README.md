@@ -8,9 +8,43 @@ tracks which documents need review when what they depend on changes.
 
 OpenSpec keeps the change lifecycle and the specs. Beads keeps the work.
 
+## Installation
+
+Requires Node 20.19 or later and Git; OpenSpec (`openspec`) for the change workflow, and optionally
+[Beads](https://github.com/gastownhall/beads) (`bd`) for work tracking and
+[Codebase Memory](https://github.com/DeusData/codebase-memory-mcp) for code evidence. Not on npm yet; install
+from GitHub, which builds it:
+
+```sh
+npm install -g github:Enferlain/openspec-arch
+openspec-arch --version
+```
+
+Or from a checkout: `pnpm install && pnpm link --global`.
+
+## Usage
+
+In a Git repository using OpenSpec:
+
+```sh
+openspec-arch init                       # the arch schema, the agent skills, a block in AGENTS.md/CLAUDE.md
+openspec-arch init --adapter claude-code # also Claude Code hooks: context on reads and searches, bead checks
+openspec-arch git-hooks install          # validate the staged snapshot before each commit
+```
+
+Write architecture in `openspec/architecture/` (see [documents](docs/documents.md)), or bring existing design
+text in ([migration](docs/migration.md)); the maintainer accepts it at a terminal (`openspec-arch accept`).
+Then agents start sessions with `openspec-arch prime`, fetch the governing text their work depends on with
+`openspec-arch context <id>`, propose changes to it through overlays in OpenSpec changes
+(`openspec new change <c> --schema arch`), and `openspec-arch status` lists what needs review. The skills
+installed by `init` tell agents how.
+
+To upgrade, install again, then `openspec-arch init --check` reports what is out of date and `openspec-arch
+init` (with the same `--adapter`) updates it.
+
 ## Status
 
-Under construction: task groups 1–12 of 13 are implemented (64 of 69 tasks),
+Under construction: task groups 1–12 of 13 are implemented, and qualification is under way (67 of 69 tasks),
 tracked in the OpenSpec change
 [`build-openspec-arch`](openspec/changes/build-openspec-arch/). It isn't
 published yet.
@@ -56,6 +90,7 @@ the archive check runs from the skills.
 - [OpenSpec integration](docs/openspec.md): setup, the `arch` schema, the workflow, agent guidance, generated blocks
 - [Maintenance](docs/maintenance.md): findings to beads, bead baselines, review packages, code evidence
 - [Migration](docs/migration.md): inventory, extraction, the legacy crosswalk, imported baselines, confirmed rewrites
+- [Qualification](docs/qualification.md): the end-to-end check, measurements on sd-scripts, incident replay
 - [Adapters](docs/adapters/claude-code.md): Claude Code (built, with captured hook payloads), and [Codex](docs/adapters/codex.md), [OpenCode](docs/adapters/opencode.md), [OMP](docs/adapters/omp.md), [Hermes](docs/adapters/hermes.md), [Antigravity](docs/adapters/antigravity.md)
 
 The design is in the [proposal](docs/proposal/openspec-arch-proposal.md) and
@@ -76,5 +111,6 @@ pnpm typecheck
 node dist/cli/index.js --help
 ```
 
-`pnpm link --global` puts `openspec-arch` on the path. Work is tracked with
+`pnpm link --global` puts `openspec-arch` on the path. `node scripts/qualification/measure-sd-scripts.mjs`
+repeats the [qualification](docs/qualification.md) measurements on an sd-scripts checkout. Work is tracked with
 [Beads](https://github.com/gastownhall/beads) (`bd ready`).
