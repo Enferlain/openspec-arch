@@ -52,4 +52,6 @@ Rules:
   `legacy` entries in `ids.yaml`, and write proposed rewrites with
   `openspec-arch migrate rewrite-legacy --write-mapping <file>`. Leave the rest to the maintainer: accepting the
   extraction (`openspec-arch accept --import`), confirming rewrites (`apply: true`, then `--mapping`) and
-  shrinking Beads memories. Extracted text stays unaccepted until then, which `validate` reports.
+  shrinking Beads memories. Extracted text stays unaccepted until then, which `validate` reports. Before
+  extracting, reconcile superseded or contradictory historical decisions with the user: extract what is agreed
+  now, not every past decision.

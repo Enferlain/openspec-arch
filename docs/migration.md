@@ -25,7 +25,7 @@ reports, without changing anything:
 - imported baselines whose lines include its whole section, nested headings and all (blank lines don't count). A section only some of whose lines were imported is listed as unmapped, with how much (`partly: 4 of its 6 non-blank lines imported as …`). An import of the whole file (`--from` without lines) covers every heading in it. Lines recorded at a commit after which the source changed may not be the same text any more, so they're listed for checking (`imported … from c6367d9, but … changed since`) instead of counting;
 - an architecture section or document with the same title (ignoring the identifier and case), as a weak match marked `check it holds this content`.
 
-Each heading is checked on its own: a mapped heading doesn't account for the headings nested in it.
+Each heading is checked on its own: a mapped heading doesn't account for the headings nested in it. Source coverage establishes provenance, not semantic equivalence: review the extracted architecture against the original text to make sure no governing guarantee was lost or changed by accident.
 
 For the walk-through, before any extraction:
 
@@ -38,7 +38,9 @@ All 21 headings start out unmapped. The inventory is the checklist: migration is
 
 ## 2. Extract an area
 
-Write the governing content of an area as an architecture document. Keep the rules (`What holds`) short and checkable; the source stays where it is, as history:
+Write the governing content of an area as an architecture document. Keep the rules (`What holds`) short and checkable; the source stays where it is, as history.
+
+Reconcile superseded and contradictory historical decisions before extracting: a later decision may have replaced or narrowed an earlier one. Extract the guarantees agreed now, not every historical decision as if it were still authoritative; otherwise contradictory rules move into the architecture faithfully instead of being resolved.
 
 ```markdown
 ---
@@ -135,3 +137,13 @@ The inventory lists Beads memories that cite a historical identifier or a `§id`
 ## 7. Repeat
 
 Area by area: inventory, extract, crosswalk, accept, rewrite. `openspec-arch validate` keeps checking citations throughout, and `migrate inventory` shows what's left.
+
+Migration is complete when:
+
+- every unmapped and weakly mapped (`check it holds this content`) heading has been reviewed: extracted, or deliberately left as history;
+- superseded and contradictory historical decisions have been reconciled;
+- the memories that matched nothing have been checked for governing rules;
+- the sources listed under `Not searched for citations` have been considered;
+- the extracted governing content has been accepted.
+
+Legacy citations don't all need rewriting for migration to be complete: they keep resolving to their candidates through `ids.yaml`.
