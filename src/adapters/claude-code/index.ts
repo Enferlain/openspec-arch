@@ -17,8 +17,8 @@
  * A failure never blocks the tool call: it becomes a note in the agent's
  * context (or, before a tool runs, nothing at all).
  */
-import { existsSync } from "node:fs";
-import { isAbsolute, relative, resolve } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { isAbsolute, join, relative, resolve } from "node:path";
 import { assembleContext, renderContext, type ContextRequest, type ContextResult } from "../../context/index.js";
 import { prime } from "../../context/navigation.js";
 import { changeOfPath, parseSearchOutput } from "../../context/paths.js";
@@ -53,8 +53,65 @@ export type HookEvent = (typeof EVENTS)[number];
 const DEFAULT_TIMEOUT_MS = 10_000;
 
 const ARCHITECTURE_FILE = /^openspec\/(architecture|changes\/[^/]+\/architecture)\/.+\.md$/;
-/** A bd command that writes a bead. */
-const BEAD_WRITE = /(?:^|[\s;&|(])bd\s+(create|update)\b/;
+/**
+ * Whether a shell command runs `bd create` or `bd update` (and not merely mentions it). The command is
+ * split into simple commands at `;`, `&`, `|`, `(`, `)` and newlines outside quotes; one whose first word
+ * is `bd` (or a path ending in `/bd`) writes a bead when its subcommand, after any global flags, is
+ * `create` or `update`.
+ */
+export function writesBead(command: string): boolean {
+  const commands: string[][] = [[]];
+  let word = "";
+  let quote: string | undefined;
+  let inWord = false;
+  const end = (): void => {
+    if (inWord) commands.at(-1)!.push(word);
+    word = "";
+    inWord = false;
+  };
+  for (let i = 0; i < command.length; i++) {
+    const c = command[i]!;
+    if (quote !== undefined) {
+      if (c === quote) quote = undefined;
+      else if (c === "\\" && quote === '"' && i + 1 < command.length) word += command[++i];
+      else word += c;
+      continue;
+    }
+    if (c === "'" || c === '"') {
+      quote = c;
+      inWord = true;
+    } else if (c === "\\" && i + 1 < command.length) {
+      word += command[++i];
+      inWord = true;
+    } else if (/[;&|()\n]/.test(c)) {
+      end();
+      commands.push([]);
+    } else if (/\s/.test(c)) {
+      end();
+    } else {
+      word += c;
+      inWord = true;
+    }
+  }
+  end();
+  return commands.some((words) => {
+    // Environment assignments may precede the command.
+    let i = 0;
+    while (i < words.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[i]!)) i++;
+    if (words[i] !== "bd" && !words[i]?.endsWith("/bd")) return false;
+    for (i++; i < words.length; i++) {
+      const w = words[i]!;
+      if (w === "create" || w === "update") return true;
+      if (!w.startsWith("-")) {
+        // A word right after a flag without `=` may be that flag's value (`--actor me`); otherwise it is the subcommand.
+        const previous = words[i - 1]!;
+        if (previous.startsWith("--") && !previous.includes("=")) continue;
+        return false;
+      }
+    }
+    return false;
+  });
+}
 
 const context = (event: string, text: string): HookOutput => ({ hookSpecificOutput: { hookEventName: event, additionalContext: text } });
 
@@ -109,7 +166,9 @@ async function handle(event: string, payload: HookPayload, options: HookOptions)
   const command = typeof input["command"] === "string" ? input["command"] : "";
 
   if (event === "PreToolUse") {
-    if (tool !== "Bash" || !BEAD_WRITE.test(command)) return undefined;
+    if (tool !== "Bash" || !writesBead(command)) return undefined;
+    // Blocking once needs a session to remember what was shown; without one, the text comes after the write.
+    if (session === undefined) return undefined;
     const project = await load(root);
     if (project.config.hooks.beadWrites !== "block") return undefined;
     const result = citedContext(project, root, session, command);
@@ -132,13 +191,15 @@ async function handle(event: string, payload: HookPayload, options: HookOptions)
     const file = (response["file"] ?? {}) as { startLine?: number; numLines?: number; totalLines?: number };
     const offset = typeof input["offset"] === "number" ? input["offset"] : 1;
     const from = file.startLine ?? offset;
-    const count = file.numLines ?? (typeof input["limit"] === "number" ? input["limit"] : (file.totalLines ?? 1_000_000));
+    // Lines read: as reported, else as requested, else to the end of the file.
+    const count = file.numLines ?? (typeof input["limit"] === "number" ? input["limit"] : lineCount(join(root, path)) - from + 1);
+    if (count < 1) return undefined;
     const project = await load(root);
-    return show(project, root, session, { file: { path, from, to: Math.max(from, from + count - 1) } }, changeOfPath(path));
+    return show(project, root, session, { file: { path, from, to: from + count - 1 } }, changeOfPath(path));
   }
 
   if (tool === "Grep" || tool === "Bash") {
-    if (tool === "Bash" && BEAD_WRITE.test(command)) {
+    if (tool === "Bash" && writesBead(command)) {
       const project = await load(root);
       return afterBeadWrite(project, root, session, command);
     }
@@ -161,6 +222,14 @@ async function handle(event: string, payload: HookPayload, options: HookOptions)
     return show(project, root, session, { hits: inProject }, changes.length === 1 ? changes[0] : undefined);
   }
   return undefined;
+}
+
+function lineCount(path: string): number {
+  try {
+    return readFileSync(path, "utf8").split("\n").length;
+  } catch {
+    return 0;
+  }
 }
 
 /** The active change: one named by a path, else the session's selection, when it is an active change. */
@@ -198,7 +267,7 @@ function afterBeadWrite(project: Project, root: string, session: string | undefi
   if (result.notFound.length > 0) {
     parts.push(`openspec-arch: the bead cites ${result.notFound.map((x) => `§${x}`).join(", ")}, which ${result.notFound.length === 1 ? "doesn't" : "don't"} resolve. Fix the citation with \`bd update\`; \`openspec-arch search <words>\` finds IDs.`);
   }
-  if (project.config.hooks.beadWrites === "after" && result.items.length > 0) {
+  if ((project.config.hooks.beadWrites === "after" || session === undefined) && result.items.length > 0) {
     record(root, session, result);
     parts.push("openspec-arch: the bead cites this governing text; check the bead against it:", "", renderContext({ ...result, notFound: [] }));
   }

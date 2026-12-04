@@ -14,7 +14,7 @@ adds to `.claude/settings.json`, keeping every other hook and setting:
 | `PostToolUse` | `Read\|Grep\|Bash` | context for reads of architecture files; search context from `path:line:` output; after `bd create`/`bd update`, cited IDs that don't resolve |
 | `PreToolUse` | `Bash` | a `bd create`/`bd update` citing governing text the session hasn't seen is blocked once with that text |
 
-plus `"permissions": {"ask": ["Bash(openspec-arch accept:*)"]}`, and the skills in `.claude/skills/`. Each hook has a 30-second limit, and the adapter gives up after 10 seconds of its own.
+plus `"permissions": {"ask": ["Bash(openspec-arch accept:*)"]}`, and the skills in `.claude/skills/`. Each hook has a 30-second limit in Claude Code. The adapter also gives up after 10 seconds of waiting (for loading the project); work already running past that is bounded by Claude Code's limit.
 
 ## Behaviors
 
@@ -24,7 +24,7 @@ plus `"permissions": {"ask": ["Bash(openspec-arch accept:*)"]}`, and the skills 
 | After compaction | `SessionStart` with `source: "compact"` (or `clear`): the session's ledger is cleared, then `prime` |
 | Read of an architecture file | `PostToolUse` `Read` of a file under `openspec/architecture/` or a change's `architecture/`: `context --file <path> --lines <from>:<to>` for the lines read, with the session ID |
 | Search | `PostToolUse` `Grep` (content or file names) and `Bash` (stdout): `context --search-output` for hits in architecture files |
-| Bead write, before | `PreToolUse` `Bash` running `bd create`/`bd update` that cites IDs: if their governing text wasn't shown in the session at its current fingerprint, the call is denied once with the text as the reason; the retry runs |
+| Bead write, before | `PreToolUse` `Bash` running `bd create`/`bd update` that cites IDs: if their governing text wasn't shown in the session at its current fingerprint, the call is denied once with the text as the reason; the retry runs. A command counts when one of its simple commands starts with `bd` and its subcommand, after any global flags, is `create` or `update`; one that only mentions it (in `echo`, `grep`, a commit message) doesn't. Without a session ID there's nothing to remember the block by, so the write isn't blocked and the text comes after it |
 | Bead write, after | `PostToolUse` of the same command: cited IDs that don't resolve. With `hooks: {beadWrites: after}` in `openspec/arch.yaml`, nothing is blocked and the text is added here instead |
 | Acceptance permission | `permissions.ask` rule for `openspec-arch accept`, on top of its terminal requirement |
 | Failures | A failure or timeout becomes a note in the agent's context ("architecture context could not be loaded"); before a tool runs, it lets the tool run |

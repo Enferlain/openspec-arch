@@ -23,7 +23,7 @@ interface HookGroup {
   hooks?: HookEntry[];
 }
 
-const isOurs = (h: HookEntry): boolean => typeof h.command === "string" && h.command.startsWith(HOOK_COMMAND);
+const isOurs = (h: unknown): boolean => h !== null && typeof h === "object" && typeof (h as HookEntry).command === "string" && (h as HookEntry).command!.startsWith(HOOK_COMMAND);
 
 /** Settings text with the adapter merged in, or a refusal when the file can't be read as settings. */
 export function mergeClaudeSettings(text: string | undefined): { text: string } | { refused: string } {
@@ -43,8 +43,11 @@ export function mergeClaudeSettings(text: string | undefined): { text: string } 
     const existing = hooks[event] ?? [];
     if (!Array.isArray(existing)) return { refused: `its 'hooks.${event}' is not a list` };
     // Drop our earlier entries (and groups left empty by that); keep everything else as it is.
-    const kept = (existing as HookGroup[]).flatMap((g) => {
-      if (!Array.isArray(g.hooks) || !g.hooks.some(isOurs)) return [g];
+    const kept = (existing as unknown[]).flatMap((entry) => {
+      // Entries that aren't hook groups are kept as they are.
+      if (entry === null || typeof entry !== "object" || !Array.isArray((entry as HookGroup).hooks)) return [entry];
+      const g = entry as HookGroup & { hooks: unknown[] };
+      if (!g.hooks.some(isOurs)) return [g];
       const rest = g.hooks.filter((h) => !isOurs(h));
       return rest.length === 0 ? [] : [{ ...g, hooks: rest }];
     });

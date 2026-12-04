@@ -99,7 +99,7 @@ export function planInit(root: string, source: FileSource, options: { adapter?: 
   }
   if (options.adapter === "claude-code") {
     const r = source.read(SETTINGS_PATH);
-    const merged = mergeClaudeSettings(r.kind === "ok" ? r.text : undefined);
+    const merged = r.kind === "error" ? { refused: `it can't be read (${r.message})` } : mergeClaudeSettings(r.kind === "ok" ? r.text : undefined);
     if ("refused" in merged) plan.refused.push(`${SETTINGS_PATH}: ${merged.refused}`);
     else want(SETTINGS_PATH, merged.text);
   }
