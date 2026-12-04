@@ -1,0 +1,27 @@
+{
+  "session_id": "cdc516fa-e56f-437d-a6ca-da526602159a",
+  "transcript_path": "<home>/.claude/projects/<project-key>/cdc516fa-e56f-437d-a6ca-da526602159a.jsonl",
+  "cwd": "<project>",
+  "scratchpad_dir": "<tmp>/<project-key>/cdc516fa-e56f-437d-a6ca-da526602159a/scratchpad",
+  "prompt_id": "0b146dfe-173c-4b90-aa86-86dce5fac2a4",
+  "permission_mode": "default",
+  "hook_event_name": "PostToolUse",
+  "tool_name": "Read",
+  "tool_input": {
+    "file_path": "<project>/openspec/architecture/runstate.md",
+    "offset": 10,
+    "limit": 6
+  },
+  "tool_response": {
+    "type": "text",
+    "file": {
+      "filePath": "<project>/openspec/architecture/runstate.md",
+      "content": "## Publication\n<!-- id: runstate.publication -->\n\n### What holds\n\n- A single swap installs the next generation.",
+      "numLines": 6,
+      "startLine": 10,
+      "totalLines": 20
+    }
+  },
+  "tool_use_id": "toolu_015rDpUbEfTTwS2BSRoXJrB9",
+  "duration_ms": 14
+}

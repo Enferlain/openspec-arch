@@ -1,0 +1,73 @@
+# Claude Code adapter
+
+The adapter gives Claude Code agents architecture context where they work: at session start, after reading or searching architecture, and before a bead lands. It is one command, `openspec-arch hook claude-code <event>`, that calls the same code as the CLI; it parses no architecture and makes no policy of its own.
+
+```sh
+openspec-arch init --adapter claude-code
+```
+
+adds to `.claude/settings.json`, keeping every other hook and setting:
+
+| Event | Matcher | Action |
+|---|---|---|
+| `SessionStart` | all | `prime`; after `compact` or `clear`, first `session --compacted` |
+| `PostToolUse` | `Read\|Grep\|Bash` | context for reads of architecture files; search context from `path:line:` output; after `bd create`/`bd update`, cited IDs that don't resolve |
+| `PreToolUse` | `Bash` | a `bd create`/`bd update` citing governing text the session hasn't seen is blocked once with that text |
+
+plus `"permissions": {"ask": ["Bash(openspec-arch accept:*)"]}`, and the skills in `.claude/skills/`. Each hook has a 30-second limit, and the adapter gives up after 10 seconds of its own.
+
+## Behaviors
+
+| Behavior | How |
+|---|---|
+| Session start | `SessionStart` (`startup`, `resume`): `prime`'s output as additional context |
+| After compaction | `SessionStart` with `source: "compact"` (or `clear`): the session's ledger is cleared, then `prime` |
+| Read of an architecture file | `PostToolUse` `Read` of a file under `openspec/architecture/` or a change's `architecture/`: `context --file <path> --lines <from>:<to>` for the lines read, with the session ID |
+| Search | `PostToolUse` `Grep` (content or file names) and `Bash` (stdout): `context --search-output` for hits in architecture files |
+| Bead write, before | `PreToolUse` `Bash` running `bd create`/`bd update` that cites IDs: if their governing text wasn't shown in the session at its current fingerprint, the call is denied once with the text as the reason; the retry runs |
+| Bead write, after | `PostToolUse` of the same command: cited IDs that don't resolve. With `hooks: {beadWrites: after}` in `openspec/arch.yaml`, nothing is blocked and the text is added here instead |
+| Acceptance permission | `permissions.ask` rule for `openspec-arch accept`, on top of its terminal requirement |
+| Failures | A failure or timeout becomes a note in the agent's context ("architecture context could not be loaded"); before a tool runs, it lets the tool run |
+| Active change | A path inside `openspec/changes/<c>/`, else the session's `openspec-arch use` selection, else none (accepted text, with notices of changes proposing revisions) |
+
+Every behavior is also available by running the CLI directly: `prime`, `context --file`, `context --search-output`, `context --bead`, `session --compacted`.
+
+## Verified against Claude Code 2.1.263
+
+Captured on 2026-12-04 with a hook that recorded its stdin, in a scratch project, through `claude -p`. The samples are the test inputs in `tests/fixtures/claude-code/` (project paths replaced by `<project>`).
+
+**Common fields.** Every payload has `session_id`, `transcript_path`, `cwd` and `hook_event_name`; tool events add `prompt_id`, `permission_mode`, `tool_name`, `tool_input` and `tool_use_id`.
+
+**SessionStart.** `source` is `startup`, `resume` or `compact`. After `/compact`, `PreCompact` (`trigger: "manual"`) fires, then `SessionStart` with `source: "compact"` and **the same `session_id`**.
+
+**PostToolUse, Read:**
+
+```json
+{
+  "hook_event_name": "PostToolUse",
+  "tool_name": "Read",
+  "tool_input": { "file_path": "<project>/openspec/architecture/runstate.md", "offset": 10, "limit": 6 },
+  "tool_response": {
+    "type": "text",
+    "file": { "filePath": "<project>/openspec/architecture/runstate.md", "content": "…", "numLines": 6, "startLine": 10, "totalLines": 20 }
+  }
+}
+```
+
+`file_path` is absolute; `startLine` and `numLines` give the range read.
+
+**PostToolUse, Grep:** `tool_response.content` holds the matches as `path:line:text`, with paths relative to `cwd` (in `content` mode); `tool_response.filenames` lists files in file-name mode.
+
+**PostToolUse, Bash:** `tool_response.stdout` and `stderr`. A command that fails fires `PostToolUseFailure` (with `error: "Exit code 1"`) instead, so the after-write check runs only for writes that ran.
+
+**Output.** All three work, and their text reached the model:
+- additional context: `{"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": "…"}}` (and `"SessionStart"`);
+- a block: `{"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": "…"}}`. The model saw the reason as the tool's error and retried.
+
+## Verified in a session
+
+On a scratch project with `openspec-arch init --adapter claude-code`, in Claude Code 2.1.263 (`claude -p`, Haiku):
+- **Reading an architecture file adds context.** After reading lines 10–15 of `openspec/architecture/runstate.md`, the model quoted the added context: the governing text of `runstate.publication` and of its ancestor `runstate`, with notices that both were unaccepted (the scratch project had no acceptance records).
+- **`openspec-arch accept` asks for permission.** With `--allowedTools "Bash(openspec-arch:*)"`, `openspec-arch accept runstate --decision test` was stopped for permission (in print mode, which can't prompt, that is a denial), and nothing was written. `openspec-arch index` under the same allowance ran without asking.
+
+**Unverified:** whether permission modes that skip prompts (`--dangerously-skip-permissions`, or a permission mode that allows everything) bypass the `ask` rule. Assume they may: the rule, like the terminal requirement, is a safeguard against mistakes, not a security boundary.

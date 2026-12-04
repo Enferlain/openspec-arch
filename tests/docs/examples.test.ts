@@ -57,7 +57,7 @@ describe("docs/references.md examples", () => {
     const { readConfig } = await import("../../src/config.js");
     const { MemorySource } = await import("../../src/integrations/git/file-source.js");
     const result = readConfig(new MemorySource({ "openspec/arch.yaml": fencedBlocks("docs/references.md", "yaml")[0]! }));
-    expect(result).toEqual({ config: { sources: ["src/**/*.py"], tests: ["tests/**"], instructions: [], principles: [], blocking: [], limits: { governingTokens: 2000, fanOut: 25 }, budgets: { context: 24000, hook: 2000, prime: 3000 } }, diagnostics: [] });
+    expect(result).toEqual({ config: { sources: ["src/**/*.py"], tests: ["tests/**"], instructions: [], principles: [], blocking: [], limits: { governingTokens: 2000, fanOut: 25 }, budgets: { context: 24000, hook: 2000, prime: 3000 }, hooks: { beadWrites: "block" } }, diagnostics: [] });
   });
 
   it("the python example's citation is found by the scanner", async () => {
@@ -236,5 +236,19 @@ describe("docs/context.md examples", () => {
     } finally {
       repo.dispose();
     }
+  });
+});
+
+describe("docs/adapters", () => {
+  const BEHAVIORS = ["Session start", "After compaction", "Read of an architecture file", "Search", "Bead write, before", "Bead write, after", "Acceptance permission", "Failures", "Active change"];
+  for (const harness of ["claude-code", "codex", "antigravity", "omp", "opencode", "hermes"]) {
+    it(`${harness}.md maps every adapter behavior`, () => {
+      const page = readFileSync(`docs/adapters/${harness}.md`, "utf8");
+      for (const b of BEHAVIORS) expect(page, `${harness}: ${b}`).toContain(`| ${b} |`);
+    });
+  }
+  it("antigravity.md says which behaviors fall back to the skills and the CLI", () => {
+    const page = readFileSync("docs/adapters/antigravity.md", "utf8");
+    expect(page).toContain("falls back to the skills and the CLI");
   });
 });

@@ -31,23 +31,37 @@ function apply(io: Io, name: string, root: string, snapshot: SnapshotSource, wri
 export const initCommand: Command = {
   name: "init",
   summary: "Install the arch schema, the openspec-arch skills and the managed block in AGENTS.md and CLAUDE.md",
-  usage: "openspec-arch init",
+  usage: "openspec-arch init [--adapter claude-code]",
   help: `Installs, in an OpenSpec project:
   openspec/schemas/arch/        the arch schema (openspec new change <c> --schema arch)
   .agents/skills/openspec-arch*  the skills (and .claude/skills/ when the project has it)
   AGENTS.md, CLAUDE.md          a managed block pointing agents to prime and the skills
+With --adapter claude-code, also .claude/settings.json: the hooks that give agents
+architecture context on reads and searches and check bead writes, and a rule
+making \`openspec-arch accept\` ask for permission. Other hooks and settings are kept.
 Nothing of OpenSpec's is changed, nor any text outside the managed block.
 Running it again updates only what is openspec-arch's.`,
   async run(args, io) {
-    const values = flags(io, this, args, {});
-    if (values === undefined) return ExitCode.Usage;
+    let adapter: string | undefined;
+    try {
+      const parsed = parseArgs({ args, options: { adapter: { type: "string" }, json: { type: "boolean" } }, allowPositionals: false });
+      adapter = parsed.values.adapter;
+    } catch (error) {
+      io.stderr.write(`openspec-arch init: ${error instanceof Error ? error.message : String(error)}\nUsage: ${this.usage}\n`);
+      return ExitCode.Usage;
+    }
+    if (adapter !== undefined && adapter !== "claude-code") {
+      io.stderr.write(`openspec-arch init: no adapter '${adapter}'; available: claude-code (other harnesses: docs/adapters/)\n`);
+      return ExitCode.Usage;
+    }
+    const values = { json: args.includes("--json") };
     const root = findProjectRoot(io.cwd);
     if (root === undefined) {
       io.stderr.write("openspec-arch init: no OpenSpec project here; run `openspec init` first\n");
       return ExitCode.Usage;
     }
     const snapshot = new SnapshotSource(root);
-    const plan = planInit(root, snapshot);
+    const plan = planInit(root, snapshot, adapter === "claude-code" ? { adapter: "claude-code" } : {});
     if (plan.refused.length > 0) {
       io.stderr.write(`openspec-arch init: refused; nothing was changed:\n${plan.refused.map((r) => `  ${r}\n`).join("")}`);
       return ExitCode.Findings;

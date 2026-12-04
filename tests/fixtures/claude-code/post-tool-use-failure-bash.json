@@ -1,0 +1,18 @@
+{
+  "session_id": "73162e25-8d96-414d-9b20-9da865d94e53",
+  "transcript_path": "<home>/.claude/projects/<project-key>/73162e25-8d96-414d-9b20-9da865d94e53.jsonl",
+  "cwd": "<project>",
+  "scratchpad_dir": "<tmp>/<project-key>/73162e25-8d96-414d-9b20-9da865d94e53/scratchpad",
+  "prompt_id": "b3d4e696-9d38-4997-8aa6-6411fe85f15c",
+  "permission_mode": "default",
+  "hook_event_name": "PostToolUseFailure",
+  "tool_name": "Bash",
+  "tool_input": {
+    "command": "false",
+    "description": "Run the false command"
+  },
+  "tool_use_id": "toolu_015NnhEMHZfuWRMLwhvk6aDD",
+  "error": "Exit code 1",
+  "is_interrupt": false,
+  "duration_ms": 251
+}

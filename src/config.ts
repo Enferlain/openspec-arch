@@ -34,9 +34,17 @@ export interface ArchConfig {
     /** `prime`. */
     prime: number;
   };
+  /** Harness hooks. */
+  hooks: {
+    /**
+     * Before a bead write citing governing text the session hasn't seen: `block` stops it once and shows the
+     * text; `after` lets it run and adds the text afterwards.
+     */
+    beadWrites: "block" | "after";
+  };
 }
 
-const RESERVED_KEYS = new Set(["hooks"]);
+const RESERVED_KEYS = new Set<string>();
 
 export function defaultConfig(): ArchConfig {
   // Provisional limits; task 13.3 sets the defaults from measurements on real content.
@@ -48,6 +56,7 @@ export function defaultConfig(): ArchConfig {
     blocking: [],
     limits: { governingTokens: 2000, fanOut: 25 },
     budgets: { context: 24000, hook: 2000, prime: 3000 },
+    hooks: { beadWrites: "block" },
   };
 }
 
@@ -105,6 +114,16 @@ export function readConfig(source: FileSource): { config: ArchConfig; diagnostic
         } else {
           config.budgets[name] = budget;
         }
+      }
+    } else if (key === "hooks") {
+      if (value === null || typeof value !== "object" || Array.isArray(value)) {
+        fail("'hooks' must be a mapping");
+        continue;
+      }
+      for (const [name, setting] of Object.entries(value as Record<string, unknown>)) {
+        if (name !== "beadWrites") diagnostics.push(diagnostic("unknown-config-key", "warning", `unknown key 'hooks.${name}' in arch.yaml`, CONFIG_PATH));
+        else if (setting !== "block" && setting !== "after") fail("'hooks.beadWrites' must be 'block' or 'after'");
+        else config.hooks.beadWrites = setting;
       }
     } else if (!RESERVED_KEYS.has(key)) {
       diagnostics.push(diagnostic("unknown-config-key", "warning", `unknown key '${key}' in arch.yaml`, CONFIG_PATH));

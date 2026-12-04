@@ -77,12 +77,12 @@
 
 ## 10. Claude Code adapter
 
-- [ ] 10.1 Verify the installed Claude Code's hook payloads (session ID, SessionStart source values, PostToolUse fields for Read, Grep and Bash, PreToolUse blocking with a reason, additional-context output) and record them with captured samples in `docs/adapters/claude-code.md`
-- [ ] 10.2 Implement `hook claude-code <event>` for the events in design D11 using the captured samples as test inputs; verify tests for read, grep, Bash search, compaction, and bead writes (blocked once for unseen text, allowed when seen, post-write unresolved IDs, blocking disabled)
-- [ ] 10.3 Implement `init --adapter claude-code` merging hooks and the accept permission rule into `.claude/settings.json`; verify merging preserves existing hooks and settings
-- [ ] 10.4 Implement time limits and failure notes; verify the CLI-error-during-read scenario
-- [ ] 10.5 Verify manually in a Claude Code session on a fixture project that reading an architecture file adds context and that running `openspec-arch accept` prompts for permission; record the result in the adapter doc
-- [ ] 10.6 Write `docs/adapters/` pages for Codex, Antigravity, OMP, OpenCode and Hermes mapping each behavior to the harness's mechanism or to the CLI fallback; verify each page covers every adapter behavior from the harness-adapters spec
+- [x] 10.1 Verify the installed Claude Code's hook payloads (session ID, SessionStart source values, PostToolUse fields for Read, Grep and Bash, PreToolUse blocking with a reason, additional-context output) and record them with captured samples in `docs/adapters/claude-code.md`
+- [x] 10.2 Implement `hook claude-code <event>` for the events in design D11 using the captured samples as test inputs; verify tests for read, grep, Bash search, compaction, and bead writes (blocked once for unseen text, allowed when seen, post-write unresolved IDs, blocking disabled)
+- [x] 10.3 Implement `init --adapter claude-code` merging hooks and the accept permission rule into `.claude/settings.json`; verify merging preserves existing hooks and settings
+- [x] 10.4 Implement time limits and failure notes; verify the CLI-error-during-read scenario
+- [x] 10.5 Verify manually in a Claude Code session on a fixture project that reading an architecture file adds context and that running `openspec-arch accept` prompts for permission; record the result in the adapter doc
+- [x] 10.6 Write `docs/adapters/` pages for Codex, Antigravity, OMP, OpenCode and Hermes mapping each behavior to the harness's mechanism or to the CLI fallback; verify each page covers every adapter behavior from the harness-adapters spec
 
 ## 11. Maintenance and code evidence
 

@@ -12,6 +12,7 @@ import { packageVersion } from "../version.js";
 import { recoverTransaction } from "../authority/transaction.js";
 import { findProjectRoot } from "../model/project.js";
 import { generateCommand, initCommand } from "./commands/setup.js";
+import { hookCommand } from "./commands/hook.js";
 import { contextCommand, indexCommand, primeCommand, searchCommand, sessionCommand, useCommand } from "./commands/context.js";
 import { acceptCommand, archiveCheckCommand, editorialCommand, mvCommand, overlayCommand, seenCommand, withdrawCommand } from "./commands/authority.js";
 
@@ -40,6 +41,7 @@ export const commands: Command[] = [
   initCommand,
   generateCommand,
   gitHooksCommand,
+  hookCommand,
 ];
 
 export function version(): string {

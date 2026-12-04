@@ -11,6 +11,7 @@ import type { PlannedWrite } from "../authority/transaction.js";
 import type { FileSource } from "../integrations/git/file-source.js";
 import { packageRoot } from "../version.js";
 import { eolOf, findBlocks, withEol } from "./blocks.js";
+import { mergeClaudeSettings, SETTINGS_PATH } from "./claude-code.js";
 
 export const MANAGED_TAG = "OPENSPEC-ARCH";
 /** What follows the tag in the managed block's BEGIN marker: its format version. */
@@ -75,8 +76,8 @@ export interface InitPlan {
   refused: string[];
 }
 
-/** Plan installing the schema, skills and managed block into a project, read through a snapshot. */
-export function planInit(root: string, source: FileSource): InitPlan {
+/** Plan installing the schema, skills and managed block into a project, read through a snapshot; with `adapter`, the harness adapter too. */
+export function planInit(root: string, source: FileSource, options: { adapter?: "claude-code" } = {}): InitPlan {
   const plan: InitPlan = { writes: [], unchanged: [], refused: [] };
   const want = (path: string, content: string | null): void => {
     const r = source.read(path);
@@ -93,8 +94,14 @@ export function planInit(root: string, source: FileSource): InitPlan {
   mirror(join(packageRoot(), "schemas/arch"), SCHEMA_DIR);
   for (const dir of SKILL_DIRS) {
     // `.agents/skills` always; `.claude/skills` where the project has it, since Claude Code reads only that.
-    if (dir !== ".agents/skills" && !existsSync(join(root, dir))) continue;
+    if (dir !== ".agents/skills" && !existsSync(join(root, dir)) && options.adapter !== "claude-code") continue;
     for (const skill of shippedSkills()) mirror(join(packageRoot(), "skills", skill), `${dir}/${skill}`);
+  }
+  if (options.adapter === "claude-code") {
+    const r = source.read(SETTINGS_PATH);
+    const merged = mergeClaudeSettings(r.kind === "ok" ? r.text : undefined);
+    if ("refused" in merged) plan.refused.push(`${SETTINGS_PATH}: ${merged.refused}`);
+    else want(SETTINGS_PATH, merged.text);
   }
   for (const file of INSTRUCTION_FILES) {
     const r = source.read(file);

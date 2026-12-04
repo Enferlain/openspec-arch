@@ -1,0 +1,12 @@
+{
+  "session_id": "cdc516fa-e56f-437d-a6ca-da526602159a",
+  "transcript_path": "<home>/.claude/projects/<project-key>/cdc516fa-e56f-437d-a6ca-da526602159a.jsonl",
+  "cwd": "<project>",
+  "scratchpad_dir": "<tmp>/<project-key>/cdc516fa-e56f-437d-a6ca-da526602159a/scratchpad",
+  "hook_event_name": "SessionStart",
+  "source": "resume",
+  "seconds_since_last_response": 25,
+  "context_tokens": 39438,
+  "prompt_cache_likely_expired": false,
+  "estimated_cache_write_usd": 0.0789
+}

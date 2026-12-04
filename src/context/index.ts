@@ -29,6 +29,8 @@ export interface ContextRequest {
   file?: { path: string; from: number; to: number };
   /** Hits from a shell search, as repository-relative path and line. */
   hits?: { path: string; line: number }[];
+  /** IDs a bead write cites: their governing text and their ancestors', within the hook budget. */
+  cited?: string[];
   level?: Level;
   /** In estimated tokens; defaults to the configured budget for the kind of call. */
   budget?: number;
@@ -242,6 +244,14 @@ function resolveTargets(a: Assembly, request: ContextRequest): Resolved {
   if (request.hits !== undefined) {
     for (const hit of request.hits) idsAt(hit.path, hit.line, hit.line);
     return { subject: `search output (${request.hits.length} lines)`, targets, notFound, hook: true, search: true, explicit: false, more: 0 };
+  }
+  if (request.cited !== undefined) {
+    for (const raw of request.cited) {
+      const id = resolveOne(raw);
+      if (id === undefined) notFound.push(raw);
+      else add(id);
+    }
+    return { subject: `cited ${request.cited.join(", ")}`, targets, notFound, hook: true, search: false, explicit: true, more: 0 };
   }
   if (request.ids !== undefined && request.ids.length > 0) {
     for (const raw of request.ids) {

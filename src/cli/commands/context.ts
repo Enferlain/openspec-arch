@@ -3,6 +3,7 @@ import { isAbsolute, relative, resolve } from "node:path";
 import { parseArgs, type ParseArgsConfig } from "node:util";
 import { assembleContext, renderContext, type ContextRequest, type Level } from "../../context/index.js";
 import { indexOf, prime, renderIndex, renderSearch, searchArchitecture } from "../../context/navigation.js";
+import { changeOfPath, parseSearchOutput } from "../../context/paths.js";
 import { compactSession, readLedger, updateLedger, validSession } from "../../context/session.js";
 import { findProjectRoot, loadProject, type Project } from "../../model/project.js";
 import { ExitCode } from "../exit-codes.js";
@@ -48,31 +49,6 @@ function projectPath(io: Io, root: string, path: string): string | undefined {
   const rel = relative(root, isAbsolute(path) ? path : resolve(io.cwd, path)).split("\\").join("/");
   return rel === ".." || rel.startsWith("../") || isAbsolute(rel) ? undefined : rel;
 }
-
-/**
- * Hits in search output: `path:line:` for matches (grep -n, ripgrep, git
- * grep) and `path-line-` for context lines (-C). A file name may itself
- * contain `:12:` or `-12-`, so each possible split is tried in order and the
- * first naming an existing file wins.
- */
-export function parseSearchOutput(text: string, exists: (path: string) => boolean): { path: string; line: number }[] {
-  const hits: { path: string; line: number }[] = [];
-  for (const raw of text.split("\n")) {
-    for (const m of raw.matchAll(/([:-])(\d+)\1/g)) {
-      const path = raw.slice(0, m.index);
-      if (path === "" || !exists(path)) continue;
-      hits.push({ path, line: Number(m[2]) });
-      break;
-    }
-  }
-  return hits;
-}
-
-/** The change a repository path belongs to: anything under `openspec/changes/<c>/` (design D11). */
-const changeOfPath = (path: string): string | undefined => {
-  const m = /^openspec\/changes\/([^/]+)\//.exec(path);
-  return m === null || m[1] === "archive" ? undefined : m[1];
-};
 
 const CONTEXT_HELP = `Gives the governing text work depends on: the target's, the principles', its
 ancestors', and that of its governing dependencies, closest first. Notices
