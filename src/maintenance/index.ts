@@ -21,7 +21,7 @@ export type PlanAction =
    */
   | { kind: "create"; finding: Finding; supersedes?: string }
   /** An open bead has it at an older revision: update its generated text and revision. */
-  | { kind: "update"; finding: Finding; bead: string; description: string }
+  | { kind: "update"; finding: Finding; bead: string }
   /** An open bead has it at this revision. */
   | { kind: "unchanged"; finding: Finding; bead: string }
   /** Only a closed bead has it, at this revision: it stays closed, and the finding still holds. */
@@ -47,7 +47,7 @@ export function planMaintenance(findings: Finding[], beads: Bead[]): Maintenance
       // Dependencies still missing: blocked work not yet depending on this bead.
       const dependencies = f.blocks.filter((id) => !(beads.find((b) => b.id === id)?.dependsOn.includes(open.id) ?? false));
       if (metaString(open, META.revision) === f.revision) actions.push({ kind: "unchanged", finding: f, bead: open.id, dependencies });
-      else actions.push({ kind: "update", finding: f, bead: open.id, description: open.description, dependencies });
+      else actions.push({ kind: "update", finding: f, bead: open.id, dependencies });
       continue;
     }
     const closed = existing.find((b) => metaString(b, META.revision) === f.revision);
@@ -111,10 +111,14 @@ export async function applyMaintenance(plan: MaintenancePlan, options: BeadsOpti
     } else if (a.kind === "update") {
       // Read the bead again just before writing, so an edit made since the plan was read is kept. The title is
       // left alone: it may have been edited, and a finding's title doesn't change with its revision.
+      // If the bead can't be read again, don't write from the planning copy: that could overwrite an edit.
       const fresh = await showBead(options, a.bead);
-      if (fresh.ok && isClosed(fresh.value)) continue;
-      const description = fresh.ok ? fresh.value.description : a.description;
-      const r = await updateBead(options, a.bead, { description: updatedDescription(description, a.finding), metadata: metadataOf(a.finding) });
+      if (!fresh.ok) {
+        outcome.failures.push({ identity: a.finding.identity, reason: `${a.bead} could not be read again before updating it, so it was left as it is: ${fresh.reason}` });
+        continue;
+      }
+      if (isClosed(fresh.value)) continue;
+      const r = await updateBead(options, a.bead, { description: updatedDescription(fresh.value.description, a.finding), metadata: metadataOf(a.finding) });
       if (!r.ok) {
         outcome.failures.push({ identity: a.finding.identity, reason: r.reason });
         continue;

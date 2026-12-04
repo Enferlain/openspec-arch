@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { isAbsolute, relative, resolve } from "node:path";
 import { parseArgs, type ParseArgsConfig } from "node:util";
 import { assembleContext, renderContext, type ContextRequest, type Level, type Notice } from "../../context/index.js";
+import type { Bead } from "../../integrations/beads/index.js";
 import { beadReferences, type BeadReference } from "../../maintenance/baselines.js";
 import { indexOf, prime, renderIndex, renderSearch, searchArchitecture } from "../../context/navigation.js";
 import { changeOfPath, parseSearchOutput } from "../../context/paths.js";
@@ -128,6 +129,8 @@ export const contextCommand: Command = {
     const request: ContextRequest = { level: (levels[0] ?? "contract") as Level };
     if (budget !== undefined) request.budget = budget;
     let change = values["change"] as string | undefined;
+    // Baselines are computed once the effective change is known (--change, a path, or the session's selection).
+    let beadToCheck: Bead | undefined;
     if (ids.length > 0) request.ids = ids;
     if (values["bead"] !== undefined) {
       if (project.references.coverage.beads.kind !== "ok") {
@@ -140,7 +143,7 @@ export const contextCommand: Command = {
         io.stderr.write(`openspec-arch context: bd has no bead '${request.bead}'\n`);
         return ExitCode.Findings;
       }
-      request.extraNotices = beadNotices(await beadReferences(project, bead, undefined, values["change"] as string | undefined), bead.id, values["change"] as string | undefined);
+      beadToCheck = bead;
     }
     if (values["spec"] !== undefined) request.spec = (values["spec"] as string).replace(/^§?spec:/, "");
     const hook = values["file"] !== undefined || values["search-output"] !== undefined;
@@ -173,6 +176,7 @@ export const contextCommand: Command = {
     if (change === undefined && ledger?.change !== undefined && isActiveChange(project, ledger.change)) change = ledger.change;
     if (change !== undefined && !isActiveChange(project, change)) return usage(`'${change}' is not an active change`);
     if (change !== undefined) request.change = change;
+    if (beadToCheck !== undefined) request.extraNotices = beadNotices(await beadReferences(project, beadToCheck, undefined, change), beadToCheck.id, change);
     // Session deduplication applies to reads and searches, the calls hooks make.
     if (hook && ledger !== undefined) request.shown = new Map(Object.entries(ledger.shown));
     if (values["notices"] === true) request.budget = Number.MAX_SAFE_INTEGER;

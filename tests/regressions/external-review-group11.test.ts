@@ -1,6 +1,6 @@
 /** Regression tests for the external review of group 11, each from the reviewer's scenario. */
 import { execFileSync } from "node:child_process";
-import { readFileSync, realpathSync, rmSync, utimesSync } from "node:fs";
+import { chmodSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { main } from "../../src/cli/index.js";
@@ -186,5 +186,40 @@ describe("external review of group 11", () => {
     };
     await discoverEvidence(hang, "HEAD", undefined, 50);
     expect(cancelled).toBe(true);
+  });
+  it("7. context --bead in a session uses the session's selected change for the bead's baselines", async () => {
+    bd = createStubBd();
+    repo = createTestRepo(await withAcceptance({ ...BASE, "openspec/changes/c1/proposal.md": "# c1\n", [PATH]: RUNSTATE("A single swap.") }));
+    bd.seed([{ id: "x-12", title: "Swap", description: "Implements §runstate.publication." }]);
+    expect((await cli(["overlay", "runstate.publication", "--change", "c1"])).code).toBe(0);
+    const overlay = "openspec/changes/c1/architecture/runstate.md";
+    repo.write({ [overlay]: repo.read(overlay).replace("A single swap.", "A two-phase swap.") });
+    expect((await cli(["use", "c1", "--session", "s1"])).code).toBe(0);
+    const out = (await cli(["context", "--bead", "x-12", "--session", "s1"])).out;
+    expect(out).toContain("- A two-phase swap.");
+    expect(out).toContain("'runstate.publication' changed since bead x-12 was written");
+    expect(out).toContain("openspec-arch review --bead x-12 --change c1");
+  });
+
+  it("8. a bead that can't be read again before its update is left alone and reported", async () => {
+    bd = createStubBd();
+    repo = createTestRepo(await withAcceptance({ ...BASE, [PATH]: RUNSTATE("A single swap.") }));
+    const shown = await token(["review", "runstate.restoration"]);
+    await cli(["review", "runstate.restoration", "--outcome", "unchanged", "--reason", "ok", "--expect", shown]);
+    repo.write({ [PATH]: RUNSTATE("A two-phase swap.") });
+    await cli(["maintain", "--apply"]);
+    const before = bd.bead("m-1").description;
+    repo.write({ [PATH]: RUNSTATE("A three-phase swap.") });
+    // A bd whose `show` fails; everything else goes to the stub.
+    const flaky = join(bd.dir, "flaky-bd");
+    writeFileSync(flaky, `#!/bin/sh\nif [ "$1" = "show" ]; then echo "Error: database busy" >&2; exit 1; fi\nexec "${join(bd.dir, "bd")}" "$@"\n`);
+    chmodSync(flaky, 0o755);
+    const project = await loadProject(repo.root, { env: bd.env() });
+    const beads = (await listBeads({ cwd: repo.root, env: bd.env() })) as { kind: "ok"; beads: never[] };
+    const plan = planMaintenance((await detectFindings({ project, beads: beads.beads })).findings, beads.beads);
+    const outcome = await applyMaintenance(plan, { cwd: repo.root, env: bd.env(), bin: flaky });
+    expect(outcome.updated).toEqual([]);
+    expect(outcome.failures[0]!.reason).toContain("m-1 could not be read again before updating it, so it was left as it is: Error: database busy");
+    expect(bd.bead("m-1").description).toBe(before);
   });
 });
