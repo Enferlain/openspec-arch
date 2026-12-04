@@ -62,11 +62,11 @@ openspec-arch uses the `openspec` CLI only to detect its version. It reads specs
 ## Agent guidance
 
 The managed block in `AGENTS.md` and `CLAUDE.md` is short. It tells agents to:
-- start with `openspec-arch prime`;
-- get context before relying on architecture, and fetch anything omitted;
-- propose changes as overlays, and never run `accept`;
-- record reviews rather than edit to clear suspicion;
-- validate before committing, and run the archive check before archiving.
+- start with `openspec-arch prime`, retrieve context before planning, implementing or reviewing governed work (with `--change` inside a change), and retrieve anything omitted before proceeding;
+- treat accepted architecture as authoritative, and proposed or unaccepted text as not yet agreed;
+- propose changes to meaning through overlays, never run `accept`, and use `editorial` only for meaning-preserving edits;
+- review affected dependencies explicitly, since editing never resolves a review obligation;
+- validate before committing, and run the archive check before archiving an `arch` change.
 
 The skills carry the detail:
 

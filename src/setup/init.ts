@@ -21,13 +21,14 @@ export const INSTRUCTION_FILES = ["AGENTS.md", "CLAUDE.md"] as const;
 
 export const MANAGED_BODY = `## Architecture (openspec-arch)
 
-This project keeps persistent architecture in \`openspec/architecture/\`, managed with openspec-arch. Text under a \`What holds\` heading is governing: the guarantees other work relies on. \`§id\` cites an ID.
+Persistent architecture lives in \`openspec/architecture/\`. \`What holds\` and \`requires\` establish governing constraints. \`§id\` cites architecture; \`§spec:<capability>/<requirement>\` cites a requirement.
 
-- Start a session with \`openspec-arch prime\`. Before relying on architecture, get it with \`openspec-arch context <id>…\` (or \`--bead <id>\`, \`--change <c>\`). If it lists anything as omitted, fetch that before working.
-- To change governing text, propose an overlay in a change (\`openspec-arch overlay <id> --change <c>\`) and ask the maintainer to accept it. Never run \`openspec-arch accept\`.
-- When text you depend on changed, record a review with \`openspec-arch review <id>\`; editing never clears an obligation.
-- Run \`openspec-arch validate\` before committing, and \`openspec-arch archive-check <c>\` before archiving a change.
-- Skills: \`openspec-arch\` (finding and reading architecture), \`openspec-arch-design\` (proposing changes), \`openspec-arch-maintain\` (reviews and triage), \`openspec-arch-apply\` (applying \`arch\` changes).
+- Start sessions with \`openspec-arch prime\`. Before planning, implementing or reviewing work governed by architecture, retrieve the relevant context with \`openspec-arch context <id>…\` or \`--bead <id>\`. Include \`--change <c>\` when working within a change. Retrieve all omitted mandatory context before proceeding.
+- Treat accepted architecture as authoritative. Proposed overlays govern only their change's proposed implementation; unaccepted text is not an agreed decision.
+- Propose changes to governing meaning through overlays. Only the maintainer may accept them. Never run \`openspec-arch accept\`. Use \`editorial\` only for changes that preserve meaning.
+- Review affected dependencies explicitly using \`openspec-arch review\`. Editing a document does not resolve a review obligation.
+- Run \`openspec-arch validate\` before committing and \`openspec-arch archive-check <c>\` before archiving an \`arch\` change.
+- Use the relevant skill: \`openspec-arch\`, \`openspec-arch-design\`, \`openspec-arch-maintain\` or \`openspec-arch-apply\`.
 `;
 
 /** The managed block as it is written, with markers. */
