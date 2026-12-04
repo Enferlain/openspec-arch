@@ -1,10 +1,6 @@
+import { createRequire } from "node:module";
 import type { Heading, Html, Root, RootContent } from "mdast";
-import { fromMarkdown } from "mdast-util-from-markdown";
-import { frontmatterFromMarkdown } from "mdast-util-frontmatter";
-import { gfmFromMarkdown } from "mdast-util-gfm";
 import { toString } from "mdast-util-to-string";
-import { frontmatter } from "micromark-extension-frontmatter";
-import { gfm } from "micromark-extension-gfm";
 import { parse as parseYaml } from "yaml";
 import { diagnostic, type Diagnostic } from "../diagnostics.js";
 import { parseCacheKey, type ParseCache } from "./cache.js";
@@ -68,11 +64,34 @@ export interface ParsedDocument {
 
 const WHAT_HOLDS = /^what holds$/i;
 
+/**
+ * The Markdown parser, loaded on first use: with every document in the parse cache, a command (a hook, say)
+ * never loads it, which saves about a tenth of a second at startup.
+ */
+let parser: ((source: string) => Root) | undefined;
+function loadParser(): (source: string) => Root {
+  if (parser === undefined) {
+    const require = createRequire(import.meta.url);
+    const { fromMarkdown } = require("mdast-util-from-markdown") as typeof import("mdast-util-from-markdown");
+    const { frontmatterFromMarkdown } = require("mdast-util-frontmatter") as typeof import("mdast-util-frontmatter");
+    const { gfmFromMarkdown } = require("mdast-util-gfm") as typeof import("mdast-util-gfm");
+    const { frontmatter } = require("micromark-extension-frontmatter") as typeof import("micromark-extension-frontmatter");
+    const { gfm } = require("micromark-extension-gfm") as typeof import("micromark-extension-gfm");
+    const options = { extensions: [frontmatter(["yaml"]), gfm()], mdastExtensions: [frontmatterFromMarkdown(["yaml"]), gfmFromMarkdown()] };
+    parser = (source) => fromMarkdown(source, options);
+  }
+  return parser;
+}
+
+/** The parse cache of the project being worked on, set by `loadProject`; used where no cache is passed. */
+let shared: ParseCache | undefined;
+export function useParseCache(cache: ParseCache | undefined): void {
+  shared = cache;
+}
+
+/** Parse Markdown, through the shared parse cache when there is one. */
 export function parseMarkdown(source: string): Root {
-  return fromMarkdown(source, {
-    extensions: [frontmatter(["yaml"]), gfm()],
-    mdastExtensions: [frontmatterFromMarkdown(["yaml"]), gfmFromMarkdown()],
-  });
+  return parseMarkdownCached(source, shared);
 }
 
 const startLine = (n: { position?: { start: { line: number } } | undefined }): number => n.position?.start.line ?? 0;
@@ -80,11 +99,11 @@ const endLine = (n: { position?: { end: { line: number } } | undefined }): numbe
 
 /** Parse Markdown through a cache when one is given. */
 export function parseMarkdownCached(source: string, cache?: ParseCache): Root {
-  if (cache === undefined) return parseMarkdown(source);
+  if (cache === undefined) return loadParser()(source);
   const key = parseCacheKey(source);
   const hit = cache.get(key);
   if (hit !== undefined) return hit;
-  const root = parseMarkdown(source);
+  const root = loadParser()(source);
   cache.set(key, root);
   return root;
 }

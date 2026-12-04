@@ -104,7 +104,7 @@
 
 - [x] 13.1 Build the sd-scripts run-state fixture (design D13), migrate it, and verify end to end: bounded context for a bead, a section move preserving citations, a detail-only change leaving consumers current, and a governing change producing suspicion and impact
 - [ ] 13.2 Replay the proposal's incidents with fresh agents on the fixture (per-scenario framing, unagreed governing text, rule absent at the moment of writing) and record the outcomes in `docs/qualification.md`
-- [ ] 13.3 Measure context size, hook latency and review fan-out on the full sd-scripts design read-only, check the hook latency goal from design Goals, and set the default slice size limit from the measurements
+- [x] 13.3 Measure context size, hook latency and review fan-out on the full sd-scripts design read-only, check the hook latency goal from design Goals, and set the default slice size limit from the measurements
 - [ ] 13.4 Adopt openspec-arch in this repository for its own architecture (init, adapter, first accepted area) and verify `validate` passes in pre-commit and `--ci` mode
 - [ ] 13.5 Update `README.md` with installation and usage, and verify `pnpm pack` produces a package that installs and runs `openspec-arch --version` in a clean directory
 

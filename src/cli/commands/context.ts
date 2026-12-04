@@ -24,13 +24,14 @@ function parse(io: Io, command: Command, args: string[], options: NonNullable<Pa
   }
 }
 
-async function open(io: Io, name: string): Promise<Project | undefined> {
+/** Load the project; bead data (read live through bd, which costs a process) only when the command needs it. */
+async function open(io: Io, name: string, beads = true): Promise<Project | undefined> {
   const root = findProjectRoot(io.cwd);
   if (root === undefined) {
     io.stderr.write(`openspec-arch ${name}: no OpenSpec project (openspec/ directory) found here or above\n`);
     return undefined;
   }
-  return loadProject(root, { env: io.env });
+  return loadProject(root, { env: io.env, ...(beads ? {} : { beads: false }) });
 }
 
 const isActiveChange = (project: Project, change: string): boolean => project.architecture.overlays.has(change) || project.specs.deltas.has(change);
@@ -124,7 +125,8 @@ export const contextCommand: Command = {
     const session = sessionOf(io, values, "context");
     if (session === false) return ExitCode.Usage;
 
-    const project = await open(io, "context");
+    // Only --bead needs bead data; the rest of context is architecture and specs.
+    const project = await open(io, "context", values["bead"] !== undefined);
     if (project === undefined) return ExitCode.Usage;
     const request: ContextRequest = { level: (levels[0] ?? "contract") as Level };
     if (budget !== undefined) request.budget = budget;

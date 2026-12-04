@@ -1,6 +1,7 @@
 import picomatch from "picomatch";
 import type { ArchConfig } from "../config.js";
-import type { FileSource, ReadFailure } from "../integrations/git/file-source.js";
+import { WorkingTreeSource, type FileSource, type ReadFailure } from "../integrations/git/file-source.js";
+import type { CachedCitation, CodeScanCache } from "./scan-cache.js";
 import { parseMarkdown } from "../documents/parse.js";
 import { citationsInMarkdown, citationsInText } from "./citations.js";
 import type { Relationship } from "./relationships.js";
@@ -27,6 +28,24 @@ const OPENSPEC = /^openspec\//;
  * Files matching a glob list. Patterns starting with `!` exclude what the
  * positive patterns include, as in `.gitignore`-style lists.
  */
+/** Directory listings, per source, shared by the glob lists of one load (sources, tests, instructions). */
+const listings = new WeakMap<FileSource, Map<string, ReturnType<FileSource["list"]>>>();
+function listOnce(source: FileSource, base: string): ReturnType<FileSource["list"]> {
+  let bySource = listings.get(source);
+  if (bySource === undefined) listings.set(source, (bySource = new Map()));
+  // A listing of a directory above covers this one.
+  for (const [dir, listed] of bySource) {
+    if (dir === base) return listed;
+    if (dir === "" || base.startsWith(`${dir}/`)) {
+      const prefix = base === "" ? "" : `${base}/`;
+      return { files: listed.files.filter((f) => f.startsWith(prefix)), failures: listed.failures.filter((f) => f.path.startsWith(prefix)), skipped: listed.skipped.filter((f) => f.path.startsWith(prefix)) };
+    }
+  }
+  const listed = source.list(base);
+  bySource.set(base, listed);
+  return listed;
+}
+
 export function matchingFiles(source: FileSource, globs: string[], unread: ReadFailure[], skipped: string[]): Set<string> {
   const result = new Set<string>();
   const negative = globs.filter((g) => g.startsWith("!")).map((g) => picomatch(g.slice(1), { dot: true }));
@@ -35,7 +54,7 @@ export function matchingFiles(source: FileSource, globs: string[], unread: ReadF
     // A pattern without wildcards names a file: list its directory, not the file itself.
     const scanned = picomatch.scan(glob);
     const base = scanned.isGlob ? scanned.base : glob.includes("/") ? glob.slice(0, glob.lastIndexOf("/")) : "";
-    const listed = source.list(base);
+    const listed = listOnce(source, base);
     unread.push(...listed.failures);
     const isMatch = picomatch(glob, { dot: true });
     for (const path of listed.files) if (isMatch(path) && !excluded(path)) result.add(path);
@@ -50,7 +69,7 @@ export function matchingFiles(source: FileSource, globs: string[], unread: ReadF
  * are never scanned as code. A citation inside a string literal counts like
  * one in a comment (design: Risks).
  */
-export function scanCode(source: FileSource, config: ArchConfig): CodeScan {
+export function scanCode(source: FileSource, config: ArchConfig, cache?: CodeScanCache): CodeScan {
   const unread: ReadFailure[] = [];
   const skipped: string[] = [];
   const instructions = matchingFiles(source, config.instructions, unread, skipped);
@@ -61,7 +80,26 @@ export function scanCode(source: FileSource, config: ArchConfig): CodeScan {
   let filesScanned = 0;
 
   const all = [...new Set([...instructions, ...tests, ...sources])].filter((p) => !OPENSPEC.test(p)).sort();
+  // Code files (not instruction files, whose text freshness needs) come from the cache when unchanged.
+  const cacheable = cache !== undefined && source instanceof WorkingTreeSource;
   for (const path of all) {
+    const stamp = cacheable && !instructions.has(path) ? cache.stamp(path) : undefined;
+    const kind = tests.has(path) ? "verification" : "implementation";
+    const push = (c: CachedCitation): void => {
+      const r: Relationship = { kind, source: { kind: "file", path }, target: c.target, path, line: c.line };
+      if (c.offset !== undefined) r.offset = c.offset;
+      relationships.push(r);
+    };
+    const hit = stamp === undefined ? undefined : cache!.get(path, stamp.stamp);
+    if (hit === "binary") {
+      skipped.push(path);
+      continue;
+    }
+    if (hit !== undefined) {
+      filesScanned++;
+      hit.forEach(push);
+      continue;
+    }
     const read = source.read(path);
     if (read.kind === "missing") continue;
     if (read.kind === "error") {
@@ -70,6 +108,7 @@ export function scanCode(source: FileSource, config: ArchConfig): CodeScan {
     }
     if (read.text.includes("\0")) {
       skipped.push(path);
+      if (stamp !== undefined && !stamp.racy) cache!.set(path, stamp.stamp, "binary");
       continue;
     }
     filesScanned++;
@@ -84,13 +123,11 @@ export function scanCode(source: FileSource, config: ArchConfig): CodeScan {
       }
       continue;
     }
-    const kind = tests.has(path) ? "verification" : "implementation";
-    for (const c of citationsInText(read.text, 1, 0)) {
-      const r: Relationship = { kind, source: { kind: "file", path }, target: c.target, path, line: c.line };
-      if (c.offset !== undefined) r.offset = c.offset;
-      relationships.push(r);
-    }
+    const found: CachedCitation[] = citationsInText(read.text, 1, 0).map((c) => ({ target: c.target, line: c.line, ...(c.offset === undefined ? {} : { offset: c.offset }) }));
+    found.forEach(push);
+    if (stamp !== undefined && !stamp.racy) cache!.set(path, stamp.stamp, found);
   }
+  cache?.save(new Set(all.filter((p) => !instructions.has(p))));
   return { relationships, instructionTexts, coverage: { filesScanned, skipped: skipped.sort(), unread } };
 }
 

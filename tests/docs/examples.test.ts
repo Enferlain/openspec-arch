@@ -49,7 +49,7 @@ describe("docs/references.md examples", () => {
     const { readConfig } = await import("../../src/config.js");
     const { MemorySource } = await import("../../src/integrations/git/file-source.js");
     const result = readConfig(new MemorySource({ "openspec/arch.yaml": fencedBlocks("docs/references.md", "yaml")[0]! }));
-    expect(result).toEqual({ config: { sources: ["src/**/*.py"], tests: ["tests/**"], instructions: [], principles: [], blocking: [], limits: { governingTokens: 2000, fanOut: 25 }, budgets: { context: 24000, hook: 2000, prime: 3000 }, hooks: { beadWrites: "block" }, evidence: { provider: "auto" } }, diagnostics: [] });
+    expect(result).toEqual({ config: { sources: ["src/**/*.py"], tests: ["tests/**"], instructions: [], principles: [], blocking: [], limits: { governingTokens: 1500, fanOut: 25 }, budgets: { context: 24000, hook: 2000, prime: 3000 }, hooks: { beadWrites: "block" }, evidence: { provider: "auto" } }, diagnostics: [] });
   });
 
   it("the python example's citation is found by the scanner", async () => {

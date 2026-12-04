@@ -212,6 +212,17 @@ export class RevisionSource extends GitSource {
 
 /** `git rev-parse --git-path <name>` resolved against `root`, or undefined outside a repository. */
 export function gitPath(root: string, name: string): string | undefined {
+  // A process asks for a few paths of the same repository (caches, ledgers, locks): resolve each once.
+  const key = `${root}\0${name}`;
+  if (gitPaths.has(key)) return gitPaths.get(key);
+  const resolved = resolveGitPath(root, name);
+  gitPaths.set(key, resolved);
+  return resolved;
+}
+
+const gitPaths = new Map<string, string | undefined>();
+
+function resolveGitPath(root: string, name: string): string | undefined {
   try {
     const out = execFileSync("git", ["rev-parse", "--path-format=absolute", "--git-path", name], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
     return out.trim();

@@ -51,14 +51,15 @@ export interface ArchConfig {
 const RESERVED_KEYS = new Set<string>();
 
 export function defaultConfig(): ArchConfig {
-  // Provisional limits; task 13.3 sets the defaults from measurements on real content.
   return {
     sources: [],
     tests: [],
     instructions: [],
     principles: [],
     blocking: [],
-    limits: { governingTokens: 2000, fanOut: 25 },
+    // From the sd-scripts measurements (docs/qualification.md): a slice must fit, with its ancestors and notices,
+    // in the hook budget (2000), so a Read can show it whole; 25 governing consumers flags the few central decisions.
+    limits: { governingTokens: 1500, fanOut: 25 },
     budgets: { context: 24000, hook: 2000, prime: 3000 },
     hooks: { beadWrites: "block" },
     evidence: { provider: "auto" },

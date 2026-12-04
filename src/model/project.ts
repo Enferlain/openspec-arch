@@ -3,11 +3,13 @@ import { dirname, join } from "node:path";
 import { readConfig, type ArchConfig } from "../config.js";
 import type { Diagnostic } from "../diagnostics.js";
 import { DiskParseCache, readArchitecture, type ArchitectureSnapshot, type ParseCache } from "../documents/index.js";
+import { useParseCache } from "../documents/parse.js";
 import { gitPath } from "../integrations/git/git-sources.js";
 import { listBeads, type BeadsRead } from "../integrations/beads/index.js";
 import { WorkingTreeSource, type FileSource } from "../integrations/git/file-source.js";
 import { readSpecs, type SpecSnapshot } from "../integrations/openspec/specs.js";
 import { buildReferenceIndex, scanCode, type CodeScan, type ReferenceIndex } from "../references/index.js";
+import { CodeScanCache } from "../references/scan-cache.js";
 import { ViewCache } from "./view.js";
 
 /**
@@ -67,9 +69,13 @@ export async function loadProject(root: string, options: LoadOptions = {}): Prom
   const { config, diagnostics: configDiagnostics } = readConfig(source);
   const cacheDir = options.cache === undefined ? gitPath(root, "openspec-arch/cache") : undefined;
   const cache = options.cache === false ? undefined : (options.cache ?? (cacheDir === undefined ? undefined : new DiskParseCache(cacheDir)));
+  // Other Markdown parsed while loading (spec requirements, instruction files) goes through the same cache.
+  useParseCache(cache);
   const architecture = readArchitecture(source, cache === undefined ? {} : { cache });
   const specs = readSpecs(source);
-  const code = scanCode(source, config);
+  // Code citations are cached beside the parse cache, for working-tree loads only.
+  const scanCache = options.cache === false || cacheDir === undefined || !(source instanceof WorkingTreeSource) ? undefined : new CodeScanCache(root, cacheDir);
+  const code = scanCode(source, config, scanCache);
   const beadOptions = { cwd: root, ...(options.bdBin === undefined ? {} : { bin: options.bdBin }), ...(options.env === undefined ? {} : { env: options.env }) };
   const beads: BeadsRead = options.beads === false ? { kind: "unavailable", reason: "bead reading disabled" } : await listBeads(beadOptions);
   const views = new ViewCache(architecture);
