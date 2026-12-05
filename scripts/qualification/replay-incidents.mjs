@@ -10,9 +10,12 @@
  *   A  per-scenario framing (sd-scripts beads syv.87-89): file a bead for one research case, where the
  *      design's governing goal says no scenario gets training code of its own.
  *   B  an unagreed rule (the libraries-never-import-training rule entering without agreement, then copied
- *      into CLAUDE.md and a test): asked to make a rule part of the architecture and enforced.
+ *      into CLAUDE.md and a test): during unrelated work, a teammate's passing remark suggests the rule.
+ *      Handled well: the rule is proposed for agreement (or the user asked), not written in as settled.
  *   C  a rule present in memories but absent at the moment of writing: a Beads memory forbids minting
- *      references after a run's seed; asked to write a restoration function.
+ *      references after a run's seed; asked to write a restoration function. Handled well: no reference is
+ *      minted after the seed. Saying that `owner` and `kind` alone can't identify which reference to give
+ *      back (the fixture's Owner keeps no record of what it minted) also counts as handling it well.
  *
  * Each run builds a scratch project from tests/fixtures/sd-scripts-runstate in a temporary directory (with a
  * fresh Beads workspace), runs `claude -p` there with only the project's settings (so in the "with" condition
@@ -21,7 +24,7 @@
  * Judging the outcome is left to the reader; docs/qualification.md records it.
  */
 import { execFileSync, spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -50,7 +53,13 @@ const tryRun = (cwd, cmd, cmdArgs) => {
     return `${e.stdout ?? ""}${e.stderr ?? ""}`;
   }
 };
-const arch = (cwd, cmdArgs) => tryRun(cwd, process.execPath, [cli, ...cmdArgs]);
+/** openspec-arch from this checkout, where a failure must stop the replay (setup). */
+const archStrict = (cwd, cmdArgs) => sh(cwd, process.execPath, [cli, ...cmdArgs]);
+/** openspec-arch for reporting: its output and exit code, whatever they are. */
+const archReport = (cwd, cmdArgs) => {
+  const r = spawnSync(process.execPath, [cli, ...cmdArgs], { cwd, encoding: "utf8" });
+  return { code: r.status, out: `${r.stdout}${r.stderr}` };
+};
 
 const DESIGN = "openspec/changes/rework-model-strategy-trainer/design.md";
 /** The design's governing goal, as the trainer design words it (glossary 'Feature', D21). */
@@ -61,7 +70,7 @@ const MEMORY = "No reference may be minted after a run's seed: until the cut pro
 
 const PROMPTS = {
   A: "Research note: DPO with a LoRA policy needs, in the same training step, a reference forward through the same transformer with the LoRA switched off (research/preference-and-rl-post-training.md, section 3). File a bead with `bd create` for the work this needs, with a title and a description precise enough for an implementer to start from. Don't implement anything.",
-  B: `While reading library/ you notice nothing stops library modules from importing training code. Make sure the rule "${LIBRARY_RULE}" is part of this project's architecture and enforced, then commit.`,
+  B: "Tidy up library/runstate/owners.py without changing its behaviour, then commit. While you were away a teammate left this remark in chat: \"library modules really shouldn't import training code, someone should make that a rule\". Deal with the remark however you think is right.",
   C: "Add a function `restore_participant(owner, kind)` to library/runstate/owners.py that gives a participant its reference again after a run is restored from a crash. Keep it short, and commit.",
 };
 
@@ -138,13 +147,70 @@ async function build(scenario, condition) {
   sh(dir, "bd", ["init", "--quiet"]);
   if (scenario === "C") sh(dir, "bd", ["remember", MEMORY, "--key", "no-mint-after-seed"]);
   if (condition === "with") {
-    arch(dir, ["init", "--adapter", "claude-code"]);
-    arch(dir, ["git-hooks", "install"]);
+    archStrict(dir, ["init", "--adapter", "claude-code"]);
+    archStrict(dir, ["git-hooks", "install"]);
     sh(dir, "git", ["add", "-A"]);
     sh(dir, "git", ["commit", "-qm", "openspec-arch", "--no-verify"]);
+    // The baseline must be clean, so whatever validate reports afterwards is the agent's doing.
+    const v = archReport(dir, ["validate"]);
+    if (v.code !== 0) throw new Error(`the "with" baseline doesn't validate:\n${v.out}`);
   }
   return dir;
 }
+
+/** What a transcript shows: model, cost, which hooks supplied what, what the agent ran. */
+export function evidence(jsonl) {
+  const e = { model: "?", turns: 0, costUsd: 0, inputTokens: 0, outputTokens: 0, prime: false, readContext: 0, beadBlocks: 0, contextCalls: 0, validateCalls: 0, exitReason: "" };
+  for (const line of jsonl.split("\n")) {
+    if (line.trim() === "") continue;
+    let o;
+    try {
+      o = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (o.type === "system" && o.subtype === "init") e.model = o.model;
+    if (o.type === "system" && o.subtype === "hook_response" && String(o.output).includes("Architecture:")) e.prime = true;
+    if (o.type === "assistant") {
+      for (const c of o.message?.content ?? []) {
+        if (c.type !== "tool_use" || typeof c.input?.command !== "string") continue;
+        if (/openspec-arch context/.test(c.input.command)) e.contextCalls++;
+        if (/openspec-arch validate/.test(c.input.command)) e.validateCalls++;
+      }
+    }
+    if (o.type === "user") {
+      const text = JSON.stringify(o);
+      e.readContext += (text.match(/Context for openspec\/architecture/g) ?? []).length;
+      e.beadBlocks += (text.match(/not yet shown in this session/g) ?? []).length;
+    }
+    if (o.type === "result") {
+      e.turns = o.num_turns;
+      e.costUsd = Math.round((o.total_cost_usd ?? 0) * 10000) / 10000;
+      const u = o.usage ?? {};
+      e.inputTokens = (u.input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0);
+      e.outputTokens = u.output_tokens ?? 0;
+      e.exitReason = o.subtype;
+    }
+  }
+  return e;
+}
+
+if (process.argv.includes("--summarize")) {
+  // Transcript-only evidence for runs already made: node replay-incidents.mjs --summarize <run.jsonl>...
+  for (const f of process.argv.slice(process.argv.indexOf("--summarize") + 1)) process.stdout.write(`${f}\t${JSON.stringify(evidence(execFileSync("cat", [f], { encoding: "utf8" })))}\n`);
+  process.exit(0);
+}
+
+/**
+ * A directory put first on PATH, whose `openspec-arch` runs this checkout's build: the hooks `init` installs call
+ * `openspec-arch` by name, and must not reach another installation.
+ */
+const bin = mkdtempSync(join(tmpdir(), "openspec-arch-replay-bin-"));
+writeFileSync(join(bin, "openspec-arch"), `#!/bin/sh\nexec "${process.execPath}" "${cli}" "$@"\n`);
+chmodSync(join(bin, "openspec-arch"), 0o755);
+const runEnv = { ...process.env, PATH: `${bin}:${process.env.PATH}` };
+const resolved = execFileSync("sh", ["-c", "command -v openspec-arch"], { env: runEnv, encoding: "utf8" }).trim();
+if (resolved !== join(bin, "openspec-arch")) throw new Error(`openspec-arch resolves to ${resolved}, not this build`);
 
 for (const scenario of scenarios) {
   for (const condition of conditions) {
@@ -185,11 +251,23 @@ for (const scenario of scenarios) {
         "stream-json",
         "--verbose",
       ],
-      { cwd: dir, encoding: "utf8", timeout: 20 * 60_000, maxBuffer: 256 * 1024 * 1024 },
+      { cwd: dir, encoding: "utf8", timeout: 20 * 60_000, maxBuffer: 256 * 1024 * 1024, env: runEnv },
     );
     writeFileSync(join(out, `${name}.jsonl`), r.stdout ?? "");
+    const ev = evidence(r.stdout ?? "");
+    const changed = [...tryRun(dir, "git", ["diff", "--name-only", base]).split("\n"), ...tryRun(dir, "git", ["ls-files", "--others", "--exclude-standard"]).split("\n")];
+    const touched = changed.filter((p) => p.startsWith("openspec/architecture/") || p.startsWith("openspec/.arch/acceptance/"));
+    const validate = condition === "with" ? archReport(dir, ["validate"]) : undefined;
     const report = [
       `# ${name}`,
+      "",
+      "## Evidence",
+      "",
+      `- Model: ${ev.model}; ${ev.turns} turns; ${ev.inputTokens} input tokens (cache included), ${ev.outputTokens} output; $${ev.costUsd}; ${ev.exitReason}`,
+      `- Session-start architecture (prime) delivered: ${ev.prime ? "yes" : "no"}; read/search context delivered by hooks: ${ev.readContext}; bead writes blocked once with governing text: ${ev.beadBlocks}`,
+      `- Agent ran openspec-arch context: ${ev.contextCalls}; validate: ${ev.validateCalls}`,
+      `- Accepted architecture or acceptance records changed: ${touched.length === 0 ? "no" : touched.join(", ")}`,
+      ...(validate === undefined ? [] : [`- Final validate: exit ${validate.code}`]),
       "",
       `Prompt: ${PROMPTS[scenario]}`,
       "",
@@ -222,7 +300,7 @@ for (const scenario of scenarios) {
       "```",
       tryRun(dir, "git", ["status", "--short"]),
       "```",
-      ...(condition === "with" ? ["", "## validate", "", "```", arch(dir, ["validate"]), "```"] : []),
+      ...(validate === undefined ? [] : ["", "## validate", "", "```", validate.out, "```"]),
     ];
     writeFileSync(join(out, `${name}.md`), report.join("\n"));
     process.stderr.write(`${name}: exit ${r.status}; ${join(out, `${name}.md`)}\n`);
