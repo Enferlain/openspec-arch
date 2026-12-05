@@ -1,0 +1,14 @@
+version: 1
+id: core.authority
+accepted:
+  fingerprint: sha256:8a3dffb621202142da843113b34f88867ce21ee63b40d6622667fe1a9407a049
+  normalizer: 1
+  decision: "build-openspec-arch design: Goals, D4, D7"
+  approver: imi
+  method: imported-baseline
+  at: 2026-12-05T03:55:16Z
+  commit: afc79d195dbefbaeb9bed5f58f662cd0a4d690f2
+  provenance:
+    commit: afc79d195dbefbaeb9bed5f58f662cd0a4d690f2
+    decisions: "build-openspec-arch design: Goals, D4, D7"
+    source: openspec/changes/build-openspec-arch/design.md
