@@ -44,7 +44,7 @@ init` (with the same `--adapter`) updates it.
 
 ## Status
 
-Under construction: task groups 1–12 of 13 are implemented, and qualification is under way (67 of 69 tasks),
+All 13 task groups are implemented (69 of 69 tasks),
 tracked in the OpenSpec change
 [`build-openspec-arch`](openspec/changes/build-openspec-arch/). It isn't
 published yet.
