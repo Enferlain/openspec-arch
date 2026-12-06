@@ -34,6 +34,16 @@
           }
         ],
         "matcher": "startup|resume|clear"
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "openspec-arch hook codex SessionStart",
+            "timeout": 30,
+            "statusMessage": "openspec-arch: loading architecture context"
+          }
+        ]
       }
     ],
     "UserPromptSubmit": [
@@ -43,6 +53,32 @@
             "command": "bd codex-hook UserPromptSubmit",
             "statusMessage": "Refreshing Beads context",
             "type": "command"
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "openspec-arch hook codex PreToolUse",
+            "timeout": 30,
+            "statusMessage": "openspec-arch: checking bead citations"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "openspec-arch hook codex PostToolUse",
+            "timeout": 30,
+            "statusMessage": "openspec-arch: adding architecture context"
           }
         ]
       }

@@ -1,0 +1,15 @@
+{
+  "session_id": "01a24c5e-1711-72b2-af8e-288723b8e22e",
+  "turn_id": "01a24c5e-1a15-7c21-8f0f-69648b6e54c2",
+  "transcript_path": "<home>/.codex/sessions/2026/12/06/rollout-2026-12-06T18-19-24-01a24c5e-1711-72b2-af8e-288723b8e22e.jsonl",
+  "cwd": "<project>",
+  "hook_event_name": "PostToolUse",
+  "model": "gpt-6.2-sol",
+  "permission_mode": "default",
+  "tool_name": "apply_patch",
+  "tool_input": {
+    "command": "*** Begin Patch\n*** Add File: notes/new.txt\n+ok\n*** End Patch"
+  },
+  "tool_response": "Exit code: 0\nWall time: 0.1 seconds\nOutput:\nSuccess. Updated the following files:\nA notes/new.txt\n",
+  "tool_use_id": "exec-6fd7a91c-9907-4cbb-b9ab-1600c410efcb"
+}

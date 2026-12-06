@@ -1,0 +1,9 @@
+{
+  "session_id": "01a24c66-7dcd-7d41-95a7-92fcc745c8bc",
+  "turn_id": "01a24c66-daab-72c1-bb74-176cbe39c70e",
+  "transcript_path": "<home>/.codex/sessions/2026/12/06/rollout-2026-12-06T18-28-35-01a24c66-7dcd-7d41-95a7-92fcc745c8bc.jsonl",
+  "cwd": "<project>",
+  "hook_event_name": "PostCompact",
+  "model": "gpt-6.2-sol",
+  "trigger": "auto"
+}

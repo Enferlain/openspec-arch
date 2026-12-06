@@ -1,0 +1,15 @@
+version: 1
+consumer: principles.friction
+dependencies:
+  core.hooks:
+    slice: contract
+    consumer-fingerprint: sha256:bab2c5f641924b0c4251de394fef62f42f2a39496cc063e11cbfcaa44fcc8f4d
+    fingerprint: sha256:d56abc059a63140c9245bc453fdcc39c32c103bc33ee76c8c74cac41f7688194
+    normalizer: 1
+    outcome: unchanged
+    reason: "Baseline: the principle names the bead-write block exactly as core.hooks allows it and adds no other block for adapters; the pre-commit block matches core.hooks."
+    reviewer:
+      kind: agent
+      harness: claude-code
+    at: 2026-12-06T08:05:56Z
+    commit: 669021470c7792cdbf38e6d8fa4b8f6cd9ec9596

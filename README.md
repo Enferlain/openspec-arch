@@ -29,6 +29,7 @@ In a Git repository using OpenSpec:
 ```sh
 openspec-arch init                       # the arch schema, the agent skills, a block in AGENTS.md/CLAUDE.md
 openspec-arch init --adapter claude-code # also Claude Code hooks: context on reads and searches, bead checks
+openspec-arch init --adapter codex       # the same hooks for Codex (trust them in Codex once)
 openspec-arch git-hooks install          # validate the staged snapshot before each commit
 ```
 
@@ -71,12 +72,12 @@ Working now:
 | `openspec-arch withdraw --change <c> <id>` | Withdraws an overlay from a change |
 | `openspec-arch mv <old> <new>` | Renames an ID: declaration, `ids.yaml`, citations and records |
 | `openspec-arch archive-check <c>` | Checks a change can be archived: no overlays left, no citation broken by its spec sync, no blocking obligation |
-| `openspec-arch init [--adapter claude-code]` | Installs the `arch` schema, the agent skills and the managed block in `AGENTS.md`/`CLAUDE.md`; with the adapter, Claude Code hooks that add context on reads and searches and check bead writes |
+| `openspec-arch init [--adapter claude-code\|codex]…` | Installs the `arch` schema, the agent skills and the managed block in `AGENTS.md`/`CLAUDE.md`; with an adapter, Claude Code or Codex hooks that add context on reads (including shell reads) and searches and check bead writes |
 | `openspec-arch generate` | Rebuilds architecture blocks generated into instruction files |
 | `openspec-arch git-hooks install` | Adds a pre-commit block that validates the staged snapshot |
 
-Only the Claude Code adapter is
-built; `docs/adapters/` maps the others (Codex, OpenCode, OMP, Hermes,
+The Claude Code and Codex adapters are
+built; `docs/adapters/` maps the others (OpenCode, OMP, Hermes,
 Antigravity) onto their hook systems. OpenSpec has no lifecycle actions yet, so
 the archive check runs from the skills.
 
@@ -92,7 +93,7 @@ the archive check runs from the skills.
 - [Maintenance](docs/maintenance.md): findings to beads, bead baselines, review packages, code evidence
 - [Migration](docs/migration.md): inventory, extraction, the legacy crosswalk, imported baselines, confirmed rewrites
 - [Qualification](docs/qualification.md): the end-to-end check, measurements on sd-scripts, incident replay
-- [Adapters](docs/adapters/claude-code.md): Claude Code (built, with captured hook payloads), and [Codex](docs/adapters/codex.md), [OpenCode](docs/adapters/opencode.md), [OMP](docs/adapters/omp.md), [Hermes](docs/adapters/hermes.md), [Antigravity](docs/adapters/antigravity.md)
+- [Adapters](docs/adapters/claude-code.md): Claude Code and [Codex](docs/adapters/codex.md) (built, with captured hook payloads), and [OpenCode](docs/adapters/opencode.md), [OMP](docs/adapters/omp.md), [Hermes](docs/adapters/hermes.md), [Antigravity](docs/adapters/antigravity.md)
 
 The design is in the [proposal](docs/proposal/openspec-arch-proposal.md),
 the archived change's [design](openspec/changes/archive/2026-12-06-build-openspec-arch/design.md)

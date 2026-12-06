@@ -1,0 +1,23 @@
+{
+  "session_id": "41bbab44-57f7-4051-acc3-9c88514b757e",
+  "transcript_path": "<home>/.claude/projects/-tmp-claude-1000-s-841549322133-scratchpad-capture2-project/41bbab44-57f7-4051-acc3-9c88514b757e.jsonl",
+  "cwd": "<project>",
+  "scratchpad_dir": "<tmp>/-tmp-claude-1000-s-841549322133-scratchpad-capture2-project/41bbab44-57f7-4051-acc3-9c88514b757e/scratchpad",
+  "prompt_id": "512ab05c-4b91-4894-bd30-cf930599b8ac",
+  "permission_mode": "acceptEdits",
+  "hook_event_name": "PostToolUse",
+  "tool_name": "Bash",
+  "tool_input": {
+    "command": "cat openspec/architecture/runstate.md",
+    "description": "Read runstate.md file"
+  },
+  "tool_response": {
+    "stdout": "---\nid: runstate\n---\n# Run state\n\n## What holds\n\n- One owner per run.\n\n## Publication\n<!-- id: runstate.publication -->\n\n### What holds\n\n- A single swap installs the next generation.\n\n### Design\n\nThe swap uses a rename barrier.",
+    "stderr": "",
+    "interrupted": false,
+    "isImage": false,
+    "noOutputExpected": false
+  },
+  "tool_use_id": "toolu_01YUQJ4JuMEE7bDKMicy9o2B",
+  "duration_ms": 306
+}

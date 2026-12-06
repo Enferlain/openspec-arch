@@ -1,0 +1,15 @@
+{
+  "session_id": "01a24c66-7dcd-7d41-95a7-92fcc745c8bc",
+  "turn_id": "01a24c66-8105-7021-97c9-9c14c49a1b29",
+  "transcript_path": "<home>/.codex/sessions/2026/12/06/rollout-2026-12-06T18-28-35-01a24c66-7dcd-7d41-95a7-92fcc745c8bc.jsonl",
+  "cwd": "<project>",
+  "hook_event_name": "PostToolUse",
+  "model": "gpt-6.2-sol",
+  "permission_mode": "default",
+  "tool_name": "Bash",
+  "tool_input": {
+    "command": "tail -n 5 openspec/architecture/runstate.md"
+  },
+  "tool_response": "- A single swap installs the next generation.\n\n### Design\n\nThe swap uses a rename barrier.\n",
+  "tool_use_id": "exec-49bc4e29-c8bc-4af4-aec6-14e65c9f2cd5"
+}

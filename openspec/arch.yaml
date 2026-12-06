@@ -1,0 +1,4 @@
+# openspec-arch configuration (docs/validation.md, docs/freshness.md).
+# Principles: a change to one gets a single triage obligation instead of making each consumer suspect.
+principles:
+  - principles

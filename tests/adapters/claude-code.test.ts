@@ -191,6 +191,44 @@ describe("10.3 init --adapter claude-code", () => {
 
   it("rejects an adapter it doesn't have", async () => {
     await setup();
-    expect((await run(["init", "--adapter", "codex"])).err).toContain("no adapter 'codex'; available: claude-code");
+    expect((await run(["init", "--adapter", "opencode"])).err).toContain("no adapter 'opencode'; available: claude-code, codex");
+  });
+});
+
+describe("reads through Bash (captured from Claude Code 2.1.263)", () => {
+  it("sed -n adds the governing text of the lines it printed", async () => {
+    await setup();
+    const out = await runHook("PostToolUse", payload("post-tool-use-bash-sed"));
+    expect(added(out)).toContain("Context for openspec/architecture/runstate.md:10-15");
+    expect(added(out)).toContain("A single swap installs the next generation.");
+  });
+
+  it("cat adds the whole file's governing text; head and tail their lines", async () => {
+    await setup();
+    const cat = await runHook("PostToolUse", payload("post-tool-use-bash-cat"));
+    expect(added(cat)).toContain("Context for openspec/architecture/runstate.md:1-");
+    expect(added(cat)).toContain("One owner per run.");
+    expect(added(cat)).toContain("A single swap installs the next generation.");
+    await setup();
+    const head = await runHook("PostToolUse", payload("post-tool-use-bash-head"));
+    expect(added(head)).toContain("Context for openspec/architecture/runstate.md:1-8");
+    expect(added(head)).toContain("One owner per run.");
+    expect(added(head)).not.toContain("A single swap");
+    await setup();
+    const tail = await runHook("PostToolUse", payload("post-tool-use-bash-tail"));
+    expect(added(tail)).toContain("── runstate.publication  [target of openspec/architecture/runstate.md:");
+  });
+
+  it("a Bash read of lines a Read already showed in the session isn't repeated", async () => {
+    await setup();
+    await runHook("PostToolUse", payload("post-tool-use-read"));
+    const again = await runHook("PostToolUse", payload("post-tool-use-bash-sed", (p) => void (p.session_id = SESSION)));
+    expect(added(again)).toBe("openspec-arch: the governing text of runstate.publication, runstate was shown earlier in this session and is unchanged.");
+  });
+
+  it("a Bash command that reads no architecture file adds no read context", async () => {
+    await setup({ "notes.md": "x\n" });
+    expect(await runHook("PostToolUse", payload("post-tool-use-bash-cat", (p) => void (p.tool_input!["command"] = "cat notes.md")))).toBeUndefined();
+    expect(await runHook("PostToolUse", payload("post-tool-use-bash-cat", (p) => void (p.tool_input!["command"] = "wc -l openspec/architecture/runstate.md")))).toBeUndefined();
   });
 });

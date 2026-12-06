@@ -9,7 +9,8 @@
  * on it:
  *   - governing slice sizes, if each decision (### Dn) were one section with all its text governing;
  *   - context size for each decision, at the default budget;
- *   - hook latency of a Read of the architecture file, cold and cached (design goal: ~300 ms cached);
+ *   - hook latency of a Read of the architecture file, cold and cached (design goal: ~300 ms cached), and of the
+ *     same lines read through the shell (`sed -n`) in a Codex hook, cached;
  *   - review fan-out: who depends on each decision, and what one governing change affects.
  * Bead reading is turned off (bd's own cost is reported separately), and so is any code-evidence provider.
  * Prints a Markdown report. Nothing is written outside the temporary directory, which is removed.
@@ -98,6 +99,13 @@ try {
     const p = payload.replace('"measure"', `"measure-${i}"`);
     warm.push(time(() => run(["hook", "claude-code", "PostToolUse"], p)));
   }
+  // The same 30 lines read through the shell, as Codex sends it (its output as a string).
+  const sedCommand = `sed -n ${d19},${d19 + 29}p ${ARCH}`;
+  const shellWarm = [];
+  for (let i = 0; i < 5; i++) {
+    const p = JSON.stringify({ session_id: `measure-sed-${i}`, cwd: repo, hook_event_name: "PostToolUse", tool_name: "Bash", tool_input: { command: sedCommand }, tool_response: doc.slice(d19 - 1, d19 + 29).join("\n") });
+    shellWarm.push(time(() => run(["hook", "codex", "PostToolUse"], p)));
+  }
   const contextFile = [];
   for (let i = 0; i < 5; i++) contextFile.push(time(() => runAllowFail(["context", "--file", ARCH, "--lines", `${d19}:${d19 + 29}`])));
   const hookOut = JSON.parse(run(["hook", "claude-code", "PostToolUse"], payload.replace('"measure"', '"measure-x"')));
@@ -129,6 +137,7 @@ try {
   const fo = stats(fanOut.map((x) => x.governing));
   const w = stats(warm);
   const cf = stats(contextFile);
+  const sw = stats(shellWarm);
   const out = [
     `## Measurements on sd-scripts ${head}`,
     "",
@@ -141,6 +150,7 @@ try {
     `| Context per decision, default budget (tokens used) | ${ctx.n} | ${ctx.min} | ${ctx.median} | ${ctx.p90} | ${ctx.max} |`,
     `| Governing consumers per decision | ${fo.n} | ${fo.min} | ${fo.median} | ${fo.p90} | ${fo.max} |`,
     `| Hook (Read of 30 lines), cached (ms) | ${w.n} | ${Math.round(w.min)} | ${Math.round(w.median)} | ${Math.round(w.p90)} | ${Math.round(w.max)} |`,
+    `| Hook (sed -n of the same lines, Codex), cached (ms) | ${sw.n} | ${Math.round(sw.min)} | ${Math.round(sw.median)} | ${Math.round(sw.p90)} | ${Math.round(sw.max)} |`,
     `| context --file, cached (ms) | ${cf.n} | ${Math.round(cf.min)} | ${Math.round(cf.median)} | ${Math.round(cf.p90)} | ${Math.round(cf.max)} |`,
     "",
     `- Within a governing limit of 1500 tokens: ${slices.filter((x) => x.tokens <= 1500).length} of ${slices.length} whole decisions, ${subsections.filter((x) => x <= 1500).length} of ${subsections.length} subsections (${Math.round((100 * subsections.filter((x) => x <= 1500).length) / subsections.length)}%); within 2000: ${subsections.filter((x) => x <= 2000).length}.`,

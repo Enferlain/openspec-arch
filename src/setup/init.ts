@@ -12,6 +12,11 @@ import type { FileSource } from "../integrations/git/file-source.js";
 import { packageRoot } from "../version.js";
 import { eolOf, findBlocks, withEol } from "./blocks.js";
 import { HOOK_COMMAND, mergeClaudeSettings, SETTINGS_PATH } from "./claude-code.js";
+import { CODEX_HOOK_COMMAND, CODEX_HOOKS_PATH, mergeCodexHooks } from "./codex.js";
+
+/** The harness adapters `init --adapter` installs. */
+export const ADAPTERS = ["claude-code", "codex"] as const;
+export type Adapter = (typeof ADAPTERS)[number];
 
 export const MANAGED_TAG = "OPENSPEC-ARCH";
 /** What follows the tag in the managed block's BEGIN marker: its format version. */
@@ -76,8 +81,9 @@ export interface InitPlan {
   refused: string[];
 }
 
-/** Plan installing the schema, skills and managed block into a project, read through a snapshot; with `adapter`, the harness adapter too. */
-export function planInit(root: string, source: FileSource, options: { adapter?: "claude-code" } = {}): InitPlan {
+/** Plan installing the schema, skills and managed block into a project, read through a snapshot; with `adapters`, those harness adapters too. */
+export function planInit(root: string, source: FileSource, options: { adapters?: readonly Adapter[] } = {}): InitPlan {
+  const adapters = options.adapters ?? [];
   const plan: InitPlan = { writes: [], unchanged: [], refused: [] };
   const want = (path: string, content: string | null): void => {
     const r = source.read(path);
@@ -94,15 +100,18 @@ export function planInit(root: string, source: FileSource, options: { adapter?: 
   mirror(join(packageRoot(), "schemas/arch"), SCHEMA_DIR);
   for (const dir of SKILL_DIRS) {
     // `.agents/skills` always; `.claude/skills` where the project has it, since Claude Code reads only that.
-    if (dir !== ".agents/skills" && !existsSync(join(root, dir)) && options.adapter !== "claude-code") continue;
+    if (dir !== ".agents/skills" && !existsSync(join(root, dir)) && !adapters.includes("claude-code")) continue;
     for (const skill of shippedSkills()) mirror(join(packageRoot(), "skills", skill), `${dir}/${skill}`);
   }
-  if (options.adapter === "claude-code") {
-    const r = source.read(SETTINGS_PATH);
-    const merged = r.kind === "error" ? { refused: `it can't be read (${r.message})` } : mergeClaudeSettings(r.kind === "ok" ? r.text : undefined);
-    if ("refused" in merged) plan.refused.push(`${SETTINGS_PATH}: ${merged.refused}`);
-    else want(SETTINGS_PATH, merged.text);
-  }
+  // Each adapter's hooks file, merged with what is already there. Codex reads the skills in `.agents/skills`.
+  const hooksFile = (path: string, merge: (text: string | undefined) => { text: string } | { refused: string }): void => {
+    const r = source.read(path);
+    const merged = r.kind === "error" ? { refused: `it can't be read (${r.message})` } : merge(r.kind === "ok" ? r.text : undefined);
+    if ("refused" in merged) plan.refused.push(`${path}: ${merged.refused}`);
+    else want(path, merged.text);
+  };
+  if (adapters.includes("claude-code")) hooksFile(SETTINGS_PATH, mergeClaudeSettings);
+  if (adapters.includes("codex")) hooksFile(CODEX_HOOKS_PATH, mergeCodexHooks);
   for (const file of INSTRUCTION_FILES) {
     const r = source.read(file);
     const result = withManagedBlock(r.kind === "ok" ? r.text : undefined);
@@ -119,8 +128,10 @@ export interface InitCheck {
   schema: ComponentState;
   skills: ComponentState;
   managedBlock: ComponentState;
-  /** Only when the project has the Claude Code adapter's hooks (or settings). */
+  /** Only when the project has the Claude Code adapter's hooks. */
   claudeCode?: ComponentState;
+  /** Only when the project has the Codex adapter's hooks. */
+  codex?: ComponentState;
   refused: string[];
 }
 
@@ -130,9 +141,8 @@ export interface InitCheck {
  * version is consulted.
  */
 export function checkInit(root: string, source: FileSource): InitCheck {
-  const settings = source.read(SETTINGS_PATH);
-  const adapter = settings.kind === "ok" && settings.text.includes(HOOK_COMMAND);
-  const plan = planInit(root, source, adapter ? { adapter: "claude-code" } : {});
+  const installed = installedAdapters(source);
+  const plan = planInit(root, source, { adapters: installed });
   const state = (match: (path: string) => boolean, present: (path: string) => boolean): ComponentState => {
     const writes = plan.writes.filter((w) => match(w.path));
     const kept = plan.unchanged.filter(match);
@@ -152,6 +162,16 @@ export function checkInit(root: string, source: FileSource): InitCheck {
     managedBlock: state((p) => (INSTRUCTION_FILES as readonly string[]).includes(p), hasBlock),
     refused: plan.refused,
   };
-  if (adapter) result.claudeCode = state((p) => p === SETTINGS_PATH, () => true);
+  if (installed.includes("claude-code")) result.claudeCode = state((p) => p === SETTINGS_PATH, () => true);
+  if (installed.includes("codex")) result.codex = state((p) => p === CODEX_HOOKS_PATH, () => true);
   return result;
+}
+
+/** The adapters whose hooks a project has, recognized by their commands in the harness's file. */
+export function installedAdapters(source: FileSource): Adapter[] {
+  const has = (path: string, command: string): boolean => {
+    const r = source.read(path);
+    return r.kind === "ok" && r.text.includes(command);
+  };
+  return ADAPTERS.filter((a) => (a === "claude-code" ? has(SETTINGS_PATH, HOOK_COMMAND) : has(CODEX_HOOKS_PATH, CODEX_HOOK_COMMAND)));
 }

@@ -1,0 +1,23 @@
+{
+  "session_id": "41bbab44-57f7-4051-acc3-9c88514b757e",
+  "transcript_path": "<home>/.claude/projects/-tmp-claude-1000-s-841549322133-scratchpad-capture2-project/41bbab44-57f7-4051-acc3-9c88514b757e.jsonl",
+  "cwd": "<project>",
+  "scratchpad_dir": "<tmp>/-tmp-claude-1000-s-841549322133-scratchpad-capture2-project/41bbab44-57f7-4051-acc3-9c88514b757e/scratchpad",
+  "prompt_id": "512ab05c-4b91-4894-bd30-cf930599b8ac",
+  "permission_mode": "acceptEdits",
+  "hook_event_name": "PostToolUse",
+  "tool_name": "Bash",
+  "tool_input": {
+    "command": "head -n 8 openspec/architecture/runstate.md",
+    "description": "Read first 8 lines of runstate.md"
+  },
+  "tool_response": {
+    "stdout": "---\nid: runstate\n---\n# Run state\n\n## What holds\n\n- One owner per run.",
+    "stderr": "",
+    "interrupted": false,
+    "isImage": false,
+    "noOutputExpected": false
+  },
+  "tool_use_id": "toolu_01AUGmmqyCbnksfx5HBHAVnv",
+  "duration_ms": 20
+}

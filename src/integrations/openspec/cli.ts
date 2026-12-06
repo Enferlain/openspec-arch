@@ -57,6 +57,7 @@ export function renderIntegrations(i: Integrations): string[] {
     `  managed block: ${describe(i.installed.managedBlock, "absent (openspec-arch init)")}`,
   ];
   if (i.installed.claudeCode !== undefined) lines.push(`  Claude Code adapter: ${describe(i.installed.claudeCode, "absent")}`);
+  if (i.installed.codex !== undefined) lines.push(`  Codex adapter: ${describe(i.installed.codex, "absent")}`);
   lines.push(`  lifecycle integration: unavailable: ${i.lifecycle.reason}`);
   return lines;
 }

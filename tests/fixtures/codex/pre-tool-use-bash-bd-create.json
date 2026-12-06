@@ -1,0 +1,14 @@
+{
+  "session_id": "01a24c66-7dcd-7d41-95a7-92fcc745c8bc",
+  "turn_id": "01a24c66-8105-7021-97c9-9c14c49a1b29",
+  "transcript_path": "<home>/.codex/sessions/2026/12/06/rollout-2026-12-06T18-28-35-01a24c66-7dcd-7d41-95a7-92fcc745c8bc.jsonl",
+  "cwd": "<project>",
+  "hook_event_name": "PreToolUse",
+  "model": "gpt-6.2-sol",
+  "permission_mode": "default",
+  "tool_name": "Bash",
+  "tool_input": {
+    "command": "bd create --title \"Swap\" --description \"Implements §runstate.publication\""
+  },
+  "tool_use_id": "exec-a9c5d8ad-052d-459d-b612-1ab0d94d6160"
+}

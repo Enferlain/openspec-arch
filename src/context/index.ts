@@ -27,6 +27,8 @@ export interface ContextRequest {
   spec?: string;
   /** A line range of a file (repository-relative). */
   file?: { path: string; from: number; to: number };
+  /** Several line ranges, as one read (a shell command reading more than one file or range). */
+  files?: { path: string; from: number; to: number }[];
   /** Hits from a shell search, as repository-relative path and line. */
   hits?: { path: string; line: number }[];
   /** IDs a bead write cites: their governing text and their ancestors', within the hook budget. */
@@ -242,6 +244,10 @@ function resolveTargets(a: Assembly, request: ContextRequest): Resolved {
   if (request.file !== undefined) {
     idsAt(request.file.path, request.file.from, request.file.to);
     return { subject: `${request.file.path}:${request.file.from}-${request.file.to}`, targets, notFound, hook: true, search: false, explicit: false, more: 0 };
+  }
+  if (request.files !== undefined) {
+    for (const f of request.files) idsAt(f.path, f.from, f.to);
+    return { subject: request.files.map((f) => `${f.path}:${f.from}-${f.to}`).join(", "), targets, notFound, hook: true, search: false, explicit: false, more: 0 };
   }
   if (request.hits !== undefined) {
     for (const hit of request.hits) idsAt(hit.path, hit.line, hit.line);

@@ -1,0 +1,12 @@
+version: 1
+id: principles.friction
+accepted:
+  fingerprint: sha256:bab2c5f641924b0c4251de394fef62f42f2a39496cc063e11cbfcaa44fcc8f4d
+  normalizer: 1
+  decision: Friction principle and defaults, agreed in conversation 2026-12-05 and 2026-12-06
+  approver: imi
+  method: terminal
+  at: 2026-12-06T18:44:24Z
+  commit: 669021470c7792cdbf38e6d8fa4b8f6cd9ec9596
+  provenance:
+    change: harness-adapters-codex
