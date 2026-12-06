@@ -46,8 +46,9 @@ init` (with the same `--adapter`) updates it.
 
 All 13 task groups are implemented (69 of 69 tasks),
 tracked in the OpenSpec change
-[`build-openspec-arch`](openspec/changes/build-openspec-arch/). It isn't
-published yet.
+[`build-openspec-arch`](openspec/changes/archive/2026-12-06-build-openspec-arch/),
+now archived; its requirements are the main specs in
+[`openspec/specs/`](openspec/specs/). It isn't published yet.
 
 Working now:
 
@@ -93,11 +94,11 @@ the archive check runs from the skills.
 - [Qualification](docs/qualification.md): the end-to-end check, measurements on sd-scripts, incident replay
 - [Adapters](docs/adapters/claude-code.md): Claude Code (built, with captured hook payloads), and [Codex](docs/adapters/codex.md), [OpenCode](docs/adapters/opencode.md), [OMP](docs/adapters/omp.md), [Hermes](docs/adapters/hermes.md), [Antigravity](docs/adapters/antigravity.md)
 
-The design is in the [proposal](docs/proposal/openspec-arch-proposal.md) and
-the change's [design](openspec/changes/build-openspec-arch/design.md) and
-[specs](openspec/changes/build-openspec-arch/specs/). The two scratchpads
-beside the proposal are the earlier drafts it consolidates, written under the
-earlier name `openspec-modular`.
+The design is in the [proposal](docs/proposal/openspec-arch-proposal.md),
+the archived change's [design](openspec/changes/archive/2026-12-06-build-openspec-arch/design.md)
+and the [specs](openspec/specs/). The two scratchpads in
+[`docs/proposal/archive/`](docs/proposal/archive/) are the earlier drafts the
+proposal consolidates, written under the earlier name `openspec-modular`.
 
 ## Development
 
